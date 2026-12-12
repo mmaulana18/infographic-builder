@@ -1,0 +1,6 @@
+{
+  "name": "Infographic Builder — Parametric Vector Studio",
+  "description": "Create publication-grade pure vector infographics and custom-shape data charts in under 60 seconds with clean SVG, PNG, and Vector PDF export.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
