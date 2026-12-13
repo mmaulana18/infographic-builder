@@ -1,4 +1,6 @@
 import {
+  BadgeBoxConfig,
+  BadgeBoxShapeId,
   CardBoxConfig,
   CardBoxShapeId,
   CustomSvgShape,
@@ -226,14 +228,18 @@ export function renderShapeIn700Space(
           `;
         break;
       }
-      case 'chevron':
+      case 'chevron': {
+        // Balanced directional chevron with generous hollow interior so icons never collide with the left V-notch
+        const chevPath =
+          'M 94 102 Q 94 72 126 72 L 434 72 Q 456 72 470 90 L 618 326 Q 634 350 618 374 L 470 610 Q 456 628 434 628 L 126 628 Q 94 628 94 598 L 222 374 Q 238 350 222 326 Z';
         raw = isOutline
-          ? `<path d="M 150 95 Q 150 65 180 65 L 400 65 Q 422 65 436 82 L 622 325 Q 638 350 622 375 L 436 618 Q 422 635 400 635 L 180 635 Q 150 635 150 605 L 308 375 Q 324 350 308 325 Z" ${mainPaintAttrs} />`
+          ? `<path d="${chevPath}" ${mainPaintAttrs} />`
           : `
-            <path d="M 150 95 Q 150 65 180 65 L 400 65 Q 422 65 436 82 L 622 325 Q 638 350 622 375 L 436 618 Q 422 635 400 635 L 180 635 Q 150 635 150 605 L 308 375 Q 324 350 308 325 Z" ${mainPaintAttrs} />
-            <path d="M 400 65 Q 422 65 436 82 L 622 325 Q 638 350 622 375 L 470 375 L 305 65 Z" fill="${secondary}" fill-opacity="${(0.24 * color.opacity).toFixed(3)}" />
+            <path d="${chevPath}" ${mainPaintAttrs} />
+            <path d="M 434 72 Q 456 72 470 90 L 618 326 Q 634 350 618 374 L 462 374 L 314 72 Z" fill="${secondary}" fill-opacity="${(0.24 * color.opacity).toFixed(3)}" />
           `;
         break;
+      }
       case 'teardrop':
         raw = isOutline
           ? `<path d="M 350 56 C 480 205, 608 320, 608 440 C 608 564, 492 646, 350 646 C 208 646, 92 564, 92 440 C 92 320, 220 205, 350 56 Z" ${mainPaintAttrs} />`
@@ -314,6 +320,59 @@ export function renderPlacedCustomShape(opts: {
   const tf = `translate(${cx.toFixed(2)}, ${cy.toFixed(2)}) scale(${sx.toFixed(4)}, ${sy.toFixed(4)}) translate(-350, -350)`;
 
   return `<g transform="${tf}">${inner}</g>`;
+}
+
+/**
+ * Returns the canvas-space optical center offset (dx, dy) for a placed shape so icons
+ * sit cleanly inside asymmetric shapes (Chevron, Teardrop, Origami Ribbon) even when
+ * flipped, rotated (horizontal/vertical/diagonal), or stretched.
+ */
+export function getPlacedShapeOpticalOffset(opts: {
+  shapePreset: ShapePresetId;
+  customShape: CustomSvgShape | null;
+  width: number;
+  height: number;
+  preserveAspect?: boolean;
+  transform?: ObjectTransform;
+}): { dx: number; dy: number } {
+  const { shapePreset, customShape, width, height, preserveAspect = true, transform } = opts;
+  let lx = 350;
+  let ly = 350;
+
+  if (shapePreset === 'chevron') {
+    lx = 408;
+    ly = 350;
+  } else if (shapePreset === 'teardrop') {
+    lx = 350;
+    ly = 412;
+  } else if (shapePreset === 'main-shape') {
+    lx = 358;
+    ly = 310;
+  } else if (shapePreset === 'custom' && customShape) {
+    const sxU = 620 / Math.max(1, customShape.viewBoxWidth);
+    const syU = 620 / Math.max(1, customShape.viewBoxHeight);
+    const sUniform = Math.min(sxU, syU);
+    const ox = (700 - customShape.viewBoxWidth * sUniform) / 2;
+    const oy = (700 - customShape.viewBoxHeight * sUniform) / 2;
+    lx = ox + customShape.opticalX * sUniform;
+    ly = oy + customShape.opticalY * sUniform;
+  }
+
+  const pt = transformUnitLocalPoint(lx, ly, transform);
+  const baseW = 580;
+  const baseH = 580;
+  let sx = width / baseW;
+  let sy = height / baseH;
+  if (preserveAspect) {
+    const s = Math.min(sx, sy);
+    sx = s;
+    sy = s;
+  }
+
+  return {
+    dx: (pt.x - 350) * sx,
+    dy: (pt.y - 350) * sy,
+  };
 }
 
 export interface CardBoxShapeInfo {
@@ -484,5 +543,208 @@ export function renderCardBoxShape(opts: {
     case 'rounded':
     default:
       return `<rect${cls} x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${r.toFixed(1)}" fill="${fillAttr}" stroke="${strokeAttr}" stroke-width="${strokeWAttr}" />`;
+  }
+}
+
+export interface BadgeBoxShapeInfo {
+  id: BadgeBoxShapeId;
+  label: string;
+  desc: string;
+}
+
+export const BADGE_BOX_SHAPES: BadgeBoxShapeInfo[] = [
+  { id: 'pill', label: 'Capsule Pill', desc: 'Classic rounded capsule badge' },
+  { id: 'circle', label: 'Circle', desc: 'Symmetrical circular badge' },
+  { id: 'rounded', label: 'Rounded Box', desc: 'Soft rounded square badge' },
+  { id: 'sharp', label: 'Sharp Square', desc: 'Crisp zero-radius editorial badge' },
+  { id: 'diamond', label: 'Diamond', desc: '45° rotated geometric diamond' },
+  { id: 'hexagon', label: 'Hexagon', desc: 'Precision six-sided badge' },
+  { id: 'shield', label: 'Shield Tag', desc: 'Pointed bottom crest badge' },
+  { id: 'ribbon', label: 'Chevron Tag', desc: 'Directional arrow flag badge' },
+];
+
+export const DEFAULT_BADGE_BOX: BadgeBoxConfig = {
+  shape: 'pill',
+  renderStyle: 'solid',
+  strokeWidth: 1.6,
+  scale: 1,
+  strokePaint: null,
+  customShape: null,
+};
+
+/**
+ * Computes responsive width & height for any step number badge shape.
+ */
+export function computeBadgeBoxDims(
+  badgeBox: BadgeBoxConfig | undefined,
+  badgeStr: string,
+  numFontSize: number
+): { w: number; h: number } {
+  const cfg = badgeBox ?? DEFAULT_BADGE_BOX;
+  const sc = Math.max(0.75, Math.min(1.6, cfg.scale ?? 1));
+  const baseH = Math.max(20, numFontSize + 9) * sc;
+  const textW = Math.max(28, badgeStr.length * (numFontSize * 0.66) + 14) * sc;
+
+  switch (cfg.shape) {
+    case 'circle': {
+      const d = Math.max(baseH + 4, textW * 0.86);
+      return { w: d, h: d };
+    }
+    case 'diamond': {
+      const d = Math.max(baseH + 8, textW * 0.94);
+      return { w: d, h: d };
+    }
+    case 'hexagon': {
+      const d = Math.max(baseH + 6, textW * 0.92);
+      return { w: d, h: d };
+    }
+    case 'shield': {
+      const d = Math.max(baseH + 5, textW * 0.88);
+      return { w: d, h: d * 1.1 };
+    }
+    case 'rounded':
+    case 'sharp': {
+      const h = Math.max(baseH + 2, 22 * sc);
+      const w = Math.max(h, textW);
+      return { w, h };
+    }
+    case 'ribbon': {
+      return { w: textW + 10 * sc, h: baseH };
+    }
+    case 'custom': {
+      const cs = cfg.customShape;
+      if (cs && cs.viewBoxWidth > 0 && cs.viewBoxHeight > 0) {
+        const aspect = Math.max(0.5, Math.min(2.4, cs.viewBoxWidth / cs.viewBoxHeight));
+        const h = Math.max(baseH + 4, 24 * sc);
+        const w = Math.max(textW, h * aspect);
+        return { w, h };
+      }
+      return { w: textW, h: baseH };
+    }
+    case 'pill':
+    default:
+      return { w: textW, h: baseH };
+  }
+}
+
+/**
+ * Renders the background vector shape for step number badges (01, 02, ...)
+ * supporting 8 built-in shapes + uploaded Custom SVG + Solid / Line (Outline) / Fill+Stroke / None modes.
+ */
+export function renderBadgeBoxShape(opts: {
+  badgeBox: BadgeBoxConfig | undefined;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  fillPaint: string;
+  strokePaint: string;
+  fillOpacity?: number;
+}): string {
+  const cfg = opts.badgeBox ?? DEFAULT_BADGE_BOX;
+  const { x, y, w, h, fillPaint, strokePaint, fillOpacity = 1 } = opts;
+  const renderStyle = cfg.renderStyle ?? 'solid';
+  if (renderStyle === 'none') return '';
+
+  const sw = Math.max(0.8, Math.min(4, cfg.strokeWidth ?? 1.6));
+  const fillAttr = renderStyle === 'outline' ? 'none' : fillPaint;
+  const opAttr =
+    renderStyle !== 'outline' && fillOpacity < 0.999
+      ? ` fill-opacity="${fillOpacity.toFixed(2)}"`
+      : '';
+  const strokeAttr =
+    renderStyle === 'outline' || renderStyle === 'filled-stroke' ? strokePaint : 'none';
+  const strokeWAttr = strokeAttr === 'none' ? '' : ` stroke-width="${sw.toFixed(1)}"`;
+
+  if (cfg.shape === 'custom' && cfg.customShape) {
+    const cs = cfg.customShape;
+    const sx = w / Math.max(1, cs.viewBoxWidth);
+    const sy = h / Math.max(1, cs.viewBoxHeight);
+    let inner = cs.rawInnerSvg;
+    if (cs.isRecolorable !== false) {
+      if (cs.useColorReplace) {
+        if (cs.primarySourceColor) {
+          const esc = cs.primarySourceColor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          inner = inner.replace(
+            new RegExp(esc, 'gi'),
+            renderStyle === 'outline' ? 'none' : fillPaint
+          );
+        }
+        if (cs.secondarySourceColor) {
+          const esc = cs.secondarySourceColor.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          inner = inner.replace(new RegExp(esc, 'gi'), strokePaint);
+        }
+      } else if (cs.colorOverrides && Object.keys(cs.colorOverrides).length > 0) {
+        inner = applySvgColorMap(inner, cs.detectedColors ?? [], cs.colorOverrides);
+      }
+      if (renderStyle === 'outline') {
+        inner = inner.replace(/fill="(?!none|transparent)[^"]*"/gi, 'fill="none"');
+      }
+    }
+    const localSw = (sw / Math.max(0.06, Math.min(sx, sy))).toFixed(2);
+    const groupAttrs =
+      cs.isRecolorable === false
+        ? ''
+        : renderStyle === 'outline'
+          ? ` fill="none" stroke="${strokePaint}" stroke-width="${localSw}" stroke-linejoin="round"`
+          : renderStyle === 'filled-stroke'
+            ? ` fill="${fillPaint}"${opAttr} stroke="${strokePaint}" stroke-width="${localSw}" stroke-linejoin="round"`
+            : ` fill="${fillPaint}"${opAttr}`;
+
+    return `<g transform="translate(${x.toFixed(1)}, ${y.toFixed(1)}) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})"${groupAttrs}>${inner}</g>`;
+  }
+
+  const cx = x + w / 2;
+  const cy = y + h / 2;
+
+  switch (cfg.shape) {
+    case 'circle': {
+      const r = Math.min(w, h) / 2;
+      return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(1)}" fill="${fillAttr}"${opAttr} stroke="${strokeAttr}"${strokeWAttr} />`;
+    }
+
+    case 'rounded': {
+      const r = Math.min(6, Math.min(w, h) * 0.24);
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${r.toFixed(1)}" fill="${fillAttr}"${opAttr} stroke="${strokeAttr}"${strokeWAttr} />`;
+    }
+
+    case 'sharp':
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="0" fill="${fillAttr}"${opAttr} stroke="${strokeAttr}"${strokeWAttr} />`;
+
+    case 'diamond': {
+      const d = `M ${cx.toFixed(1)} ${y.toFixed(1)} L ${(x + w).toFixed(1)} ${cy.toFixed(1)} L ${cx.toFixed(1)} ${(y + h).toFixed(1)} L ${x.toFixed(1)} ${cy.toFixed(1)} Z`;
+      return `<path d="${d}" fill="${fillAttr}"${opAttr} stroke="${strokeAttr}"${strokeWAttr} stroke-linejoin="round" />`;
+    }
+
+    case 'hexagon': {
+      const rx = w / 2;
+      const ry = h / 2;
+      const pts = [
+        `${cx.toFixed(1)},${(cy - ry).toFixed(1)}`,
+        `${(cx + rx * 0.88).toFixed(1)},${(cy - ry * 0.5).toFixed(1)}`,
+        `${(cx + rx * 0.88).toFixed(1)},${(cy + ry * 0.5).toFixed(1)}`,
+        `${cx.toFixed(1)},${(cy + ry).toFixed(1)}`,
+        `${(cx - rx * 0.88).toFixed(1)},${(cy + ry * 0.5).toFixed(1)}`,
+        `${(cx - rx * 0.88).toFixed(1)},${(cy - ry * 0.5).toFixed(1)}`,
+      ].join(' ');
+      return `<polygon points="${pts}" fill="${fillAttr}"${opAttr} stroke="${strokeAttr}"${strokeWAttr} stroke-linejoin="round" />`;
+    }
+
+    case 'shield': {
+      const rr = Math.min(5, w * 0.16);
+      const midY = y + h * 0.66;
+      const d = `M ${(x + rr).toFixed(1)} ${y.toFixed(1)} H ${(x + w - rr).toFixed(1)} Q ${(x + w).toFixed(1)} ${y.toFixed(1)} ${(x + w).toFixed(1)} ${(y + rr).toFixed(1)} V ${midY.toFixed(1)} L ${cx.toFixed(1)} ${(y + h).toFixed(1)} L ${x.toFixed(1)} ${midY.toFixed(1)} V ${(y + rr).toFixed(1)} Q ${x.toFixed(1)} ${y.toFixed(1)} ${(x + rr).toFixed(1)} ${y.toFixed(1)} Z`;
+      return `<path d="${d}" fill="${fillAttr}"${opAttr} stroke="${strokeAttr}"${strokeWAttr} stroke-linejoin="round" />`;
+    }
+
+    case 'ribbon': {
+      const tip = Math.min(8, w * 0.2);
+      const d = `M ${x.toFixed(1)} ${y.toFixed(1)} H ${(x + w - tip).toFixed(1)} L ${(x + w).toFixed(1)} ${cy.toFixed(1)} L ${(x + w - tip).toFixed(1)} ${(y + h).toFixed(1)} H ${x.toFixed(1)} L ${(x + tip * 0.55).toFixed(1)} ${cy.toFixed(1)} Z`;
+      return `<path d="${d}" fill="${fillAttr}"${opAttr} stroke="${strokeAttr}"${strokeWAttr} stroke-linejoin="round" />`;
+    }
+
+    case 'pill':
+    default:
+      return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${(h / 2).toFixed(1)}" fill="${fillAttr}"${opAttr} stroke="${strokeAttr}"${strokeWAttr} />`;
   }
 }

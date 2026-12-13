@@ -70,6 +70,28 @@ export type CardBoxShapeId =
 export type CardBoxRenderStyle = 'solid' | 'outline' | 'filled-stroke' | 'none';
 export type CardBoxColorMode = 'item-tinted' | 'item-solid' | 'neutral';
 
+export type BadgeBoxShapeId =
+  | 'pill'
+  | 'circle'
+  | 'rounded'
+  | 'sharp'
+  | 'diamond'
+  | 'hexagon'
+  | 'shield'
+  | 'ribbon'
+  | 'custom';
+
+export type BadgeBoxRenderStyle = 'solid' | 'outline' | 'filled-stroke' | 'none';
+
+export interface BadgeBoxConfig {
+  shape: BadgeBoxShapeId;
+  renderStyle: BadgeBoxRenderStyle;
+  strokeWidth: number;           // 0.8..4 px
+  scale: number;                 // 0.75..1.6
+  strokePaint: PaintSpec | null; // Solid / Linear / Radial (null = auto)
+  customShape: CustomSvgShape | null;
+}
+
 export type PageNumberPosition = 'bottom-right' | 'bottom-center' | 'bottom-left' | 'top-right';
 
 /** Open string ID so the icon library can scale freely without artificial caps. */
@@ -198,6 +220,13 @@ export interface MarkerConfig {
   numberSize: number;       // 10..34 px
   /** Shared relative (du, dv) offset when user drags a number badge inside a text box (moves all badges together). */
   badgeSyncOffset?: { du: number; dv: number };
+  /** Customizable background shape, render mode, border, and uploaded SVG for step number badges. */
+  badgeBox?: BadgeBoxConfig;
+  /** Flexible Icon Box aspect ratio & icon micro-offset (prevents icon/shape collisions across vertical, horizontal, and diagonal shapes). */
+  nodeWidthScale?: number;  // 0.7..2.0 (default 1)
+  nodeHeightScale?: number; // 0.7..2.0 (default 1)
+  iconOffsetX?: number;     // -24..24 px (default 0)
+  iconOffsetY?: number;     // -24..24 px (default 0)
 }
 
 export interface ConnectorConfig {
@@ -249,6 +278,10 @@ export interface CardBoxConfig {
   strokeWidth: number;      // 0.5..6 px
   cornerRadius: number;     // 0..32 px
   textAlign: TextAlign;     // 'left' | 'center' | 'right'
+  paddingX?: number;        // 6..28 px (default 14)
+  paddingY?: number;        // 6..28 px (default 13)
+  textOffsetY?: number;     // -20..24 px (default 0)
+  autoCollapseBadgeGap?: boolean; // Automatically collapses reserved badge space when badge is moved away
   customShape: CustomSvgShape | null;
 }
 

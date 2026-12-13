@@ -1233,6 +1233,51 @@ export function TemplatePanel({ state, onChange, onNotify }: Props) {
           </div>
         </div>
 
+        {/* Text Box Inner Spacing, Padding & Auto-Fit Top Gap */}
+        <div className="space-y-2 pt-1.5 border-t border-[#EEF2FF]">
+          <label className="flex items-center justify-between gap-2 text-[11px] text-[#485673] cursor-pointer">
+            <span className="font-medium">Auto-fit gap when badge moves</span>
+            <input
+              type="checkbox"
+              checked={cardBox.autoCollapseBadgeGap !== false}
+              onChange={(e) => updateCardBox({ autoCollapseBadgeGap: e.target.checked })}
+              className="h-3.5 w-3.5 accent-[#2F5BFF]"
+            />
+          </label>
+          <div className="grid grid-cols-2 gap-2.5">
+            <MetricSlider
+              label="Padding X"
+              value={cardBox.paddingX ?? 14}
+              min={6}
+              max={28}
+              step={1}
+              unit="px"
+              compact
+              onChange={(paddingX) => updateCardBox({ paddingX })}
+            />
+            <MetricSlider
+              label="Padding Y"
+              value={cardBox.paddingY ?? 13}
+              min={6}
+              max={28}
+              step={1}
+              unit="px"
+              compact
+              onChange={(paddingY) => updateCardBox({ paddingY })}
+            />
+          </div>
+          <MetricSlider
+            label="Text Vertical Shift"
+            value={cardBox.textOffsetY ?? 0}
+            min={-20}
+            max={24}
+            step={1}
+            unit="px"
+            compact
+            onChange={(textOffsetY) => updateCardBox({ textOffsetY })}
+          />
+        </div>
+
         {/* Stroke Thickness & Corner Radius */}
         {cardBox.renderStyle !== 'none' && (
           <div className="space-y-2.5">

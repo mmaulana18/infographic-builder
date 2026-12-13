@@ -18,9 +18,14 @@ import {
   Sparkles,
   Palette,
   RotateCcw,
+  Upload,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   ActiveFocusTarget,
+  BadgeBoxConfig,
+  BadgeBoxRenderStyle,
+  BadgeBoxShapeId,
   DividerLineStyle,
   FontWeightValue,
   InfographicState,
@@ -33,6 +38,12 @@ import {
 } from '../types/infographic';
 import { getTemplateMeta } from '../data/presets';
 import { paintSpecToCss, resolveItemPalette } from '../engine/colorEngine';
+import {
+  MAX_RECOLORABLE_SVG_COLORS,
+  parseCustomSvgFile,
+  validateStrictSvgFile,
+} from '../engine/customSvgParser';
+import { BADGE_BOX_SHAPES, DEFAULT_BADGE_BOX } from '../engine/shapeEngine';
 import {
   GOOGLE_FONTS_CATALOG,
   GoogleFontCategory,
@@ -114,6 +125,69 @@ const POINT_OVERRIDE_TARGETS: Array<{
   { key: 'cardStrokeColor', label: 'Card Border', fallback: '#DCE4FA' },
 ];
 
+const BADGE_BOX_RENDER_STYLES: Array<{ id: BadgeBoxRenderStyle; label: string }> = [
+  { id: 'solid', label: 'Solid Fill' },
+  { id: 'outline', label: 'Line (Outline)' },
+  { id: 'filled-stroke', label: 'Fill + Stroke' },
+  { id: 'none', label: 'No Background' },
+];
+
+function BadgeBoxShapeIcon({ id, active }: { id: BadgeBoxShapeId; active: boolean }) {
+  const stroke = active ? '#2F5BFF' : '#64748B';
+  const fill = active ? 'rgba(47,91,255,0.16)' : 'rgba(100,116,139,0.12)';
+  switch (id) {
+    case 'circle':
+      return (
+        <svg viewBox="0 0 24 20" className="w-5 h-4">
+          <circle cx="12" cy="10" r="7.5" fill={fill} stroke={stroke} strokeWidth="1.6" />
+        </svg>
+      );
+    case 'rounded':
+      return (
+        <svg viewBox="0 0 24 20" className="w-5 h-4">
+          <rect x="4" y="3" width="16" height="14" rx="3.5" fill={fill} stroke={stroke} strokeWidth="1.6" />
+        </svg>
+      );
+    case 'sharp':
+      return (
+        <svg viewBox="0 0 24 20" className="w-5 h-4">
+          <rect x="4" y="3" width="16" height="14" rx="0" fill={fill} stroke={stroke} strokeWidth="1.6" />
+        </svg>
+      );
+    case 'diamond':
+      return (
+        <svg viewBox="0 0 24 20" className="w-5 h-4">
+          <path d="M12 2 L20 10 L12 18 L4 10 Z" fill={fill} stroke={stroke} strokeWidth="1.6" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'hexagon':
+      return (
+        <svg viewBox="0 0 24 20" className="w-5 h-4">
+          <polygon points="12,2 19,6 19,14 12,18 5,14 5,6" fill={fill} stroke={stroke} strokeWidth="1.6" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'shield':
+      return (
+        <svg viewBox="0 0 24 20" className="w-5 h-4">
+          <path d="M6 2.5 H18 Q19.5 2.5 19.5 4 V12 L12 18 L4.5 12 V4 Q4.5 2.5 6 2.5 Z" fill={fill} stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'ribbon':
+      return (
+        <svg viewBox="0 0 24 20" className="w-5 h-4">
+          <path d="M3 4 H17 L21.5 10 L17 16 H3 L6 10 Z" fill={fill} stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'pill':
+    default:
+      return (
+        <svg viewBox="0 0 24 20" className="w-5 h-4">
+          <rect x="2.5" y="4" width="19" height="12" rx="6" fill={fill} stroke={stroke} strokeWidth="1.6" />
+        </svg>
+      );
+  }
+}
+
 export function ContentPanel({
   state,
   focusTarget,
@@ -134,7 +208,10 @@ export function ContentPanel({
 
   // Paint drawer state for decoupled Icon/Number, dividers & per-item overrides
   const [dividerPaintOpen, setDividerPaintOpen] = useState(false);
-  const [markerPaintOpen, setMarkerPaintOpen] = useState<'icon' | 'number' | null>(null);
+  const [markerPaintOpen, setMarkerPaintOpen] = useState<
+    'icon' | 'number' | 'badge-fill' | 'badge-stroke' | null
+  >(null);
+  const badgeSvgInputRef = useRef<HTMLInputElement | null>(null);
   const [openPointColorsIdx, setOpenPointColorsIdx] = useState<number | null>(null);
   const [pointOverrideKey, setPointOverrideKey] =
     useState<keyof ItemPaintOverrides>('titleColor');
@@ -147,6 +224,47 @@ export function ContentPanel({
   const badgeRef = useRef<HTMLInputElement | null>(null);
   const footerRef = useRef<HTMLInputElement | null>(null);
   const itemRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  const badgeBox: BadgeBoxConfig = state.markers.badgeBox ?? DEFAULT_BADGE_BOX;
+
+  const updateBadgeBox = (patch: Partial<BadgeBoxConfig>) => {
+    onChange((prev) => ({
+      ...prev,
+      markers: {
+        ...prev.markers,
+        badgeBox: { ...(prev.markers.badgeBox ?? DEFAULT_BADGE_BOX), ...patch },
+      },
+    }));
+  };
+
+  const handleBadgeSvgUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      validateStrictSvgFile(file);
+      const text = await file.text();
+      const parsed = parseCustomSvgFile(text, file.name);
+      updateBadgeBox({
+        shape: 'custom',
+        customShape: parsed,
+      });
+      if (!parsed.isRecolorable) {
+        onNotify(
+          `Complex SVG detected (${parsed.colorCount} colors, max ${MAX_RECOLORABLE_SVG_COLORS}). Color editing is locked to preserve original artwork.`,
+          true
+        );
+      } else {
+        onNotify(
+          `Custom number badge "${parsed.name}" applied (${parsed.colorCount} ${
+            parsed.colorCount === 1 ? 'color' : 'colors'
+          } — recolorable)`
+        );
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to load SVG file.', true);
+    }
+  };
 
   useEffect(() => {
     if (!focusTarget) return;
@@ -1059,6 +1177,149 @@ export function ContentPanel({
                     </div>
                   )}
                 </div>
+
+                {/* Icon Box Orientation (Square / Horizontal / Vertical / Diagonal) & Icon Micro-Offset */}
+                <div className="pt-2 border-t border-[#E6ECFA] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-[#0B1A5C]">
+                      Icon Box Orientation & Fit
+                    </span>
+                    {((markers.nodeWidthScale ?? 1) !== 1 ||
+                      (markers.nodeHeightScale ?? 1) !== 1 ||
+                      (markers.iconOffsetX ?? 0) !== 0 ||
+                      (markers.iconOffsetY ?? 0) !== 0) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onChange((prev) => ({
+                            ...prev,
+                            markers: {
+                              ...prev.markers,
+                              nodeWidthScale: 1,
+                              nodeHeightScale: 1,
+                              iconOffsetX: 0,
+                              iconOffsetY: 0,
+                            },
+                            transform: { ...prev.transform, unitRotate: 0 },
+                          }))
+                        }
+                        className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#5B6987] hover:text-[#2F5BFF] cursor-pointer"
+                      >
+                        <RotateCcw className="w-2.5 h-2.5" />
+                        Reset
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Quick Orientation Presets: Square, Horizontal, Vertical, Diagonal */}
+                  <div className="grid grid-cols-4 gap-1">
+                    {(
+                      [
+                        { id: 'square', label: 'Square', w: 1, h: 1, rot: 0 },
+                        { id: 'horizontal', label: 'Horiz.', w: 1.4, h: 0.92, rot: 0 },
+                        { id: 'vertical', label: 'Vert.', w: 0.92, h: 1.38, rot: 0 },
+                        { id: 'diagonal', label: 'Diag. 45°', w: 1.05, h: 1.05, rot: 45 },
+                      ] as const
+                    ).map((preset) => {
+                      const active =
+                        Math.abs((markers.nodeWidthScale ?? 1) - preset.w) < 0.06 &&
+                        Math.abs((markers.nodeHeightScale ?? 1) - preset.h) < 0.06 &&
+                        Math.abs((state.transform?.unitRotate ?? 0) - preset.rot) < 5;
+                      return (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() =>
+                            onChange((prev) => ({
+                              ...prev,
+                              markers: {
+                                ...prev.markers,
+                                nodeWidthScale: preset.w,
+                                nodeHeightScale: preset.h,
+                              },
+                              transform: { ...prev.transform, unitRotate: preset.rot },
+                            }))
+                          }
+                          className={`py-1 px-1 rounded-md text-[10px] font-bold border transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#2F5BFF] text-white border-[#2F5BFF]'
+                              : 'bg-white text-[#0B1A5C] border-[#DCE4FA] hover:border-[#2F5BFF]'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <MetricSlider
+                      label="Box Width"
+                      value={markers.nodeWidthScale ?? 1}
+                      min={0.7}
+                      max={2.0}
+                      step={0.05}
+                      decimals={2}
+                      unit="×"
+                      compact
+                      onChange={(nodeWidthScale) =>
+                        onChange((prev) => ({
+                          ...prev,
+                          markers: { ...prev.markers, nodeWidthScale },
+                        }))
+                      }
+                    />
+                    <MetricSlider
+                      label="Box Height"
+                      value={markers.nodeHeightScale ?? 1}
+                      min={0.7}
+                      max={2.0}
+                      step={0.05}
+                      decimals={2}
+                      unit="×"
+                      compact
+                      onChange={(nodeHeightScale) =>
+                        onChange((prev) => ({
+                          ...prev,
+                          markers: { ...prev.markers, nodeHeightScale },
+                        }))
+                      }
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <MetricSlider
+                      label="Icon Shift X"
+                      value={markers.iconOffsetX ?? 0}
+                      min={-24}
+                      max={24}
+                      step={1}
+                      unit="px"
+                      compact
+                      onChange={(iconOffsetX) =>
+                        onChange((prev) => ({
+                          ...prev,
+                          markers: { ...prev.markers, iconOffsetX },
+                        }))
+                      }
+                    />
+                    <MetricSlider
+                      label="Icon Shift Y"
+                      value={markers.iconOffsetY ?? 0}
+                      min={-24}
+                      max={24}
+                      step={1}
+                      unit="px"
+                      compact
+                      onChange={(iconOffsetY) =>
+                        onChange((prev) => ({
+                          ...prev,
+                          markers: { ...prev.markers, iconOffsetY },
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
               </div>
             )}
           </div>
@@ -1189,6 +1450,299 @@ export function ContentPanel({
                         }
                         savedSwatches={state.colors.savedSwatches}
                       />
+                    </div>
+                  )}
+                </div>
+
+                {/* Customizable Number Badge Background Shape, Upload SVG & Style */}
+                <div className="pt-2 border-t border-[#E6ECFA] space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-[#0B1A5C]">
+                      Number Background Shape
+                    </span>
+                    <input
+                      ref={badgeSvgInputRef}
+                      type="file"
+                      accept=".svg,image/svg+xml"
+                      onChange={handleBadgeSvgUpload}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => badgeSvgInputRef.current?.click()}
+                      className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-bold rounded-md bg-[#0B1A5C] text-white hover:bg-[#2F5BFF] transition-colors whitespace-nowrap cursor-pointer"
+                      title="Upload custom .svg background shape for step numbers"
+                    >
+                      <Upload className="w-3 h-3" />
+                      Upload SVG
+                    </button>
+                  </div>
+
+                  {/* 8 Built-in Number Badge Shapes */}
+                  <div className="grid grid-cols-4 gap-1">
+                    {BADGE_BOX_SHAPES.map((shape) => {
+                      const active = badgeBox.shape === shape.id;
+                      return (
+                        <button
+                          key={shape.id}
+                          type="button"
+                          onClick={() => updateBadgeBox({ shape: shape.id })}
+                          className={`flex flex-col items-center gap-0.5 p-1.5 rounded-lg border text-center transition-all cursor-pointer ${
+                            active
+                              ? 'border-[#2F5BFF] bg-[#EEF2FF] ring-1 ring-[#2F5BFF]/30'
+                              : 'border-[#DCE4FA] bg-white hover:border-[#2F5BFF]/60'
+                          }`}
+                          title={shape.desc}
+                        >
+                          <BadgeBoxShapeIcon id={shape.id} active={active} />
+                          <span className="text-[9px] font-semibold text-[#0B0F14] leading-tight truncate max-w-full">
+                            {shape.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Uploaded Custom Badge SVG Info */}
+                  {badgeBox.customShape && (
+                    <div className="rounded-lg border border-[#2F5BFF]/30 bg-white p-2 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => updateBadgeBox({ shape: 'custom' })}
+                          className="text-[10.5px] font-bold text-[#0B1A5C] truncate text-left flex-1 cursor-pointer"
+                        >
+                          Custom SVG: {badgeBox.customShape.name}
+                          {badgeBox.shape === 'custom' && (
+                            <span className="ml-1 font-mono text-[9.5px] text-[#2F5BFF]">
+                              · Active
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateBadgeBox({ shape: 'pill', customShape: null })}
+                          className="p-0.5 rounded text-[#6E7C99] hover:text-[#DC2626] cursor-pointer"
+                          title="Remove custom badge SVG"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                        </button>
+                      </div>
+                      {badgeBox.customShape.isRecolorable === false ? (
+                        <div className="flex items-start gap-1.5 rounded border border-amber-300 bg-amber-50 p-1.5 text-[9.5px] text-amber-900">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 mt-0.5" />
+                          <span>
+                            Locked ({badgeBox.customShape.colorCount} colors; max{' '}
+                            {MAX_RECOLORABLE_SVG_COLORS}).
+                          </span>
+                        </div>
+                      ) : (
+                        <label className="flex items-center justify-between text-[10px] text-[#485673] cursor-pointer">
+                          <span>Match item color automatically</span>
+                          <input
+                            type="checkbox"
+                            checked={badgeBox.customShape.useColorReplace}
+                            onChange={(e) =>
+                              badgeBox.customShape &&
+                              updateBadgeBox({
+                                customShape: {
+                                  ...badgeBox.customShape,
+                                  useColorReplace: e.target.checked,
+                                },
+                              })
+                            }
+                            className="h-3.5 w-3.5 accent-[#2F5BFF]"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Badge Mode + Scale */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="space-y-1">
+                      <span className="block text-[10.5px] font-medium text-[#485673]">
+                        Background Mode
+                      </span>
+                      <select
+                        value={badgeBox.renderStyle}
+                        onChange={(e) =>
+                          updateBadgeBox({
+                            renderStyle: e.target.value as BadgeBoxRenderStyle,
+                          })
+                        }
+                        aria-label="Number badge background mode"
+                        className="w-full px-2 py-1.5 text-xs font-semibold rounded-lg border border-[#DCE4FA] bg-white text-[#0B0F14] focus:border-[#2F5BFF] focus:outline-none cursor-pointer"
+                      >
+                        {BADGE_BOX_RENDER_STYLES.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <div className="flex flex-col justify-end">
+                      <MetricSlider
+                        label="Badge Scale"
+                        value={badgeBox.scale ?? 1}
+                        min={0.75}
+                        max={1.6}
+                        step={0.05}
+                        decimals={2}
+                        unit="×"
+                        compact
+                        onChange={(scale) => updateBadgeBox({ scale })}
+                      />
+                    </div>
+                  </div>
+
+                  {(badgeBox.renderStyle === 'outline' ||
+                    badgeBox.renderStyle === 'filled-stroke') && (
+                    <MetricSlider
+                      label="Badge Border Width"
+                      value={badgeBox.strokeWidth ?? 1.6}
+                      min={0.8}
+                      max={4}
+                      step={0.2}
+                      decimals={1}
+                      unit="px"
+                      compact
+                      onChange={(strokeWidth) => updateBadgeBox({ strokeWidth })}
+                    />
+                  )}
+
+                  {/* Badge Fill & Border Paint Pickers (Solid / Linear / Radial) */}
+                  {badgeBox.renderStyle !== 'none' && (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        {badgeBox.renderStyle !== 'outline' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMarkerPaintOpen((v) =>
+                                v === 'badge-fill' ? null : 'badge-fill'
+                              )
+                            }
+                            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left transition cursor-pointer ${
+                              markerPaintOpen === 'badge-fill'
+                                ? 'border-[#2F5BFF] bg-[#EEF2FF]'
+                                : 'border-[#DCE4FA] bg-white hover:border-[#2F5BFF]/60'
+                            }`}
+                          >
+                            <span
+                              className="h-4 w-4 rounded border border-black/15 shrink-0"
+                              style={{
+                                background: paintSpecToCss(
+                                  state.colors.elements.badgeBgColor,
+                                  '#0B1A5C'
+                                ),
+                              }}
+                            />
+                            <div className="min-w-0">
+                              <span className="block text-[10px] font-bold text-[#0B0F14] truncate">
+                                Badge Fill
+                              </span>
+                              <span className="block text-[9px] font-mono text-[#6E7C99] truncate">
+                                {state.colors.elements.badgeBgColor
+                                  ? state.colors.elements.badgeBgColor.style === 'solid'
+                                    ? state.colors.elements.badgeBgColor.color
+                                    : state.colors.elements.badgeBgColor.style
+                                  : 'Auto'}
+                              </span>
+                            </div>
+                          </button>
+                        )}
+
+                        {(badgeBox.renderStyle === 'outline' ||
+                          badgeBox.renderStyle === 'filled-stroke') && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setMarkerPaintOpen((v) =>
+                                v === 'badge-stroke' ? null : 'badge-stroke'
+                              )
+                            }
+                            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 text-left transition cursor-pointer ${
+                              markerPaintOpen === 'badge-stroke'
+                                ? 'border-[#2F5BFF] bg-[#EEF2FF]'
+                                : 'border-[#DCE4FA] bg-white hover:border-[#2F5BFF]/60'
+                            }`}
+                          >
+                            <span
+                              className="h-4 w-4 rounded border border-black/15 shrink-0"
+                              style={{
+                                background: paintSpecToCss(badgeBox.strokePaint, '#2F5BFF'),
+                              }}
+                            />
+                            <div className="min-w-0">
+                              <span className="block text-[10px] font-bold text-[#0B0F14] truncate">
+                                Badge Border
+                              </span>
+                              <span className="block text-[9px] font-mono text-[#6E7C99] truncate">
+                                {badgeBox.strokePaint
+                                  ? badgeBox.strokePaint.style === 'solid'
+                                    ? badgeBox.strokePaint.color
+                                    : badgeBox.strokePaint.style
+                                  : 'Auto'}
+                              </span>
+                            </div>
+                          </button>
+                        )}
+                      </div>
+
+                      {markerPaintOpen === 'badge-fill' &&
+                        badgeBox.renderStyle !== 'outline' && (
+                          <div className="rounded-lg border border-[#DCE4FA] bg-white p-2.5">
+                            <PaintEditor
+                              label="Number Badge Fill (Solid / Gradient)"
+                              value={state.colors.elements.badgeBgColor}
+                              fallbackHex="#0B1A5C"
+                              compact
+                              onChange={(spec) =>
+                                onChange((prev) => ({
+                                  ...prev,
+                                  colors: {
+                                    ...prev.colors,
+                                    elements: {
+                                      ...prev.colors.elements,
+                                      badgeBgColor: spec,
+                                    },
+                                  },
+                                }))
+                              }
+                              onReset={() =>
+                                onChange((prev) => ({
+                                  ...prev,
+                                  colors: {
+                                    ...prev.colors,
+                                    elements: {
+                                      ...prev.colors.elements,
+                                      badgeBgColor: null,
+                                    },
+                                  },
+                                }))
+                              }
+                              savedSwatches={state.colors.savedSwatches}
+                            />
+                          </div>
+                        )}
+
+                      {markerPaintOpen === 'badge-stroke' &&
+                        (badgeBox.renderStyle === 'outline' ||
+                          badgeBox.renderStyle === 'filled-stroke') && (
+                          <div className="rounded-lg border border-[#DCE4FA] bg-white p-2.5">
+                            <PaintEditor
+                              label="Number Badge Border (Solid / Gradient)"
+                              value={badgeBox.strokePaint}
+                              fallbackHex="#2F5BFF"
+                              compact
+                              onChange={(strokePaint) => updateBadgeBox({ strokePaint })}
+                              onReset={() => updateBadgeBox({ strokePaint: null })}
+                              savedSwatches={state.colors.savedSwatches}
+                            />
+                          </div>
+                        )}
                     </div>
                   )}
                 </div>

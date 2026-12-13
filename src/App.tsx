@@ -109,6 +109,15 @@ function hydrateState(raw: Partial<InfographicState>): InfographicState {
       showIcon,
       showNumber,
       badgeSyncOffset: rawMarkers.badgeSyncOffset ?? { du: 0, dv: 0 },
+      badgeBox: {
+        ...INITIAL_STATE.markers.badgeBox!,
+        ...(rawMarkers.badgeBox ?? {}),
+        strokePaint: normalizePaintSpec(rawMarkers.badgeBox?.strokePaint),
+      },
+      nodeWidthScale: rawMarkers.nodeWidthScale ?? 1,
+      nodeHeightScale: rawMarkers.nodeHeightScale ?? 1,
+      iconOffsetX: rawMarkers.iconOffsetX ?? 0,
+      iconOffsetY: rawMarkers.iconOffsetY ?? 0,
     },
     connector: {
       style: rawConnector.style ?? INITIAL_STATE.connector.style,

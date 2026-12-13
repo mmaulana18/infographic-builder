@@ -8,6 +8,7 @@ import {
 import { getSvgFontStack } from '../googleFonts';
 import { renderSvgIcon } from '../icons';
 import { escapeXml, wrapText } from '../layoutMath';
+import { computeBadgeBoxDims, renderBadgeBoxShape } from '../shapeEngine';
 import {
   ConnectorConfig,
   CustomIconData,
@@ -739,9 +740,11 @@ export function renderEditorialCallout(
   const descStartY = titleStartY + titleLines.length * titleStep + 4;
 
   const badgeStr = (badge || `${index + 1}`).slice(0, 6);
+  const badgeBox = state.markers.badgeBox;
   const numFontSize = Math.max(9.5, Math.min(20, state.markers.numberSize * 0.68));
-  const pillH = Math.max(20, numFontSize + 9);
-  const pillW = Math.max(30, badgeStr.length * (numFontSize * 0.68) + 14);
+  const badgeDims = computeBadgeBoxDims(badgeBox, badgeStr, numFontSize);
+  const pillW = badgeDims.w;
+  const pillH = badgeDims.h;
   const iconBadgeSize = Math.max(20, Math.min(34, state.markers.iconSize * 0.92));
   const topRowH = hasTopRow ? Math.max(showTextNum ? pillH : 0, showTextIcon ? iconBadgeSize : 0) : 0;
   const topRowY = titleStartY - titleFontSize - topRowH - 6;
@@ -759,7 +762,10 @@ export function renderEditorialCallout(
   const pillContrast = itemPaints.badgeBgPrimaryHex
     ? getContrastText(itemPaints.badgeBgPrimaryHex)
     : color.textOnBase;
-  const pillTextFill = itemPaints.numberColor ?? pillContrast;
+  const isHollowBadge =
+    badgeBox?.renderStyle === 'outline' || badgeBox?.renderStyle === 'none';
+  const pillTextFill =
+    itemPaints.numberColor ?? (isHollowBadge ? color.base : pillContrast);
   const iconFill = itemPaints.iconColor ?? pillContrast;
   const strokeW = state.markers.iconStrokeWidth ?? 2.1;
 
@@ -768,9 +774,31 @@ export function renderEditorialCallout(
   if (showTextNum) {
     const px = isLeft ? cursorX - pillW : cursorX;
     const py = topRowY + (topRowH - pillH) / 2;
+    let badgeStrokePaint = color.base;
+    if (badgeBox?.strokePaint) {
+      const rSt = resolvePaintSpec(
+        `co-bst-${index}`,
+        badgeBox.strokePaint,
+        color.base,
+        { x: px, y: py, w: pillW, h: pillH }
+      );
+      if (rSt.def) localDefs.push(rSt.def);
+      badgeStrokePaint = rSt.paint;
+    }
+    const badgeBgSvg = renderBadgeBoxShape({
+      badgeBox,
+      x: px,
+      y: py,
+      w: pillW,
+      h: pillH,
+      fillPaint: pillBg,
+      strokePaint: badgeStrokePaint,
+    });
+    const textShiftY = badgeBox?.shape === 'shield' ? -pillH * 0.06 : 0;
+    const textShiftX = badgeBox?.shape === 'ribbon' ? pillW * 0.03 : 0;
     topMarkersSvg += `
-      <rect x="${px.toFixed(1)}" y="${py.toFixed(1)}" width="${pillW.toFixed(1)}" height="${pillH.toFixed(1)}" rx="${(pillH / 2).toFixed(1)}" fill="${pillBg}" />
-      <text x="${(px + pillW / 2).toFixed(1)}" y="${(py + pillH / 2 + numFontSize * 0.35).toFixed(1)}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${numFontSize.toFixed(1)}" font-weight="700" fill="${pillTextFill}">${escapeXml(badgeStr)}</text>
+      ${badgeBgSvg}
+      <text x="${(px + pillW / 2 + textShiftX).toFixed(1)}" y="${(py + pillH / 2 + numFontSize * 0.35 + textShiftY).toFixed(1)}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${numFontSize.toFixed(1)}" font-weight="700" fill="${pillTextFill}">${escapeXml(badgeStr)}</text>
     `;
     cursorX = isLeft ? px - 6 : px + pillW + 6;
   }

@@ -5,6 +5,7 @@ import {
   hexToRgb,
   resolveItemFill,
   resolveObjectRenderAttrs,
+  resolvePaintSpec,
 } from '../colorEngine';
 import { renderSvgIcon } from '../icons';
 import {
@@ -19,8 +20,11 @@ import {
 import {
   applyCompositionToPoint,
   buildCompositionTransform,
+  computeBadgeBoxDims,
   DEFAULT_TRANSFORM,
+  getPlacedShapeOpticalOffset,
   hasUniversalCustomShape,
+  renderBadgeBoxShape,
   renderCardBoxShape,
   renderPlacedCustomShape,
   renderShapeIn700Space,
@@ -639,11 +643,26 @@ export function renderTimeline(
   const compCy = bounds.contentTop + bounds.contentHeight / 2;
   const isSingleRow = n <= 5;
   const scale = Math.max(0.6, Math.min(1.4, t.scale || 1));
-  const nodeBoxSize = (isSingleRow ? 56 : 46) * scale;
-  const nodeRadius = useCustom ? nodeBoxSize * 0.46 : (isSingleRow ? 23 : 19) * scale;
-  const railGap = nodeRadius + Math.max(4, state.objectStyle.strokeWidth * 0.8 + 2.5);
+  const nodeWScale = Math.max(0.7, Math.min(2.0, state.markers.nodeWidthScale ?? 1));
+  const nodeHScale = Math.max(0.7, Math.min(2.0, state.markers.nodeHeightScale ?? 1));
+  const baseNodeSize = (isSingleRow ? 56 : 46) * scale;
+  const nodeW = baseNodeSize * nodeWScale;
+  const nodeH = baseNodeSize * nodeHScale;
+  const preserveNodeAspect = Math.abs(nodeWScale - nodeHScale) < 0.01;
+  const nodeRx = useCustom ? nodeW * 0.47 : (isSingleRow ? 23 : 19) * scale * nodeWScale;
+  const nodeRy = useCustom ? nodeH * 0.47 : (isSingleRow ? 23 : 19) * scale * nodeHScale;
+  const unitRad = ((t.unitRotate ?? 0) * Math.PI) / 180;
+  const cosU = Math.abs(Math.cos(unitRad));
+  const sinU = Math.abs(Math.sin(unitRad));
+  const effHalfW = Math.hypot(nodeRx * cosU, nodeRy * sinU);
+  const effHalfH = Math.hypot(nodeRx * sinU, nodeRy * cosU);
+  const railGap = effHalfW + Math.max(4, state.objectStyle.strokeWidth * 0.8 + 2.5);
+  const nodeRadius = effHalfH;
   const railStrokeW = Math.max(2, state.connector.width + 1.8);
   const railDash = connectorDashAttr(state.connector.style, state.connector.width + 0.6);
+  const badgeBox = state.markers.badgeBox;
+  const iconOffX = state.markers.iconOffsetX ?? 0;
+  const iconOffY = state.markers.iconOffsetY ?? 0;
 
   // Precompute base node positions (with composition offset/scale/groupRotate applied)
   interface TlNodePos {
@@ -833,15 +852,18 @@ export function renderTimeline(
     const isActive = interactive && activeHitId === hitId;
     const badgeStr = (item.badge || String(i + 1).padStart(2, '0')).slice(0, 6);
 
-    // 1. Icon Node Graphic (centered on nx, ny)
+    // 1. Icon Node Graphic (supports flexible Horizontal / Vertical / Diagonal orientation & aspect!)
+    const isRoundNode = Math.abs(nodeRx - nodeRy) < 0.6 && Math.abs(t.unitRotate % 180) < 0.5;
+    const ellipseRot = Math.abs(t.unitRotate) > 0.5 ? ` transform="rotate(${t.unitRotate} ${nx.toFixed(1)} ${ny.toFixed(1)})"` : '';
     const nodeGraphic = useCustom
       ? renderPlacedCustomShape({
           shapePreset: state.shapePreset,
           customShape: state.customShape,
           cx: nx,
           cy: ny,
-          width: nodeBoxSize,
-          height: nodeBoxSize,
+          width: nodeW,
+          height: nodeH,
+          preserveAspect: preserveNodeAspect,
           color,
           fillPrimary: resolved.fill,
           fillSecondary: resolved.foldFill,
@@ -849,16 +871,31 @@ export function renderTimeline(
           objectStyle: state.objectStyle,
           strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
         })
-      : objStyle.isOutline
-        ? `<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="${nodeRadius.toFixed(1)}" fill="none" stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}" />`
-        : `<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="${nodeRadius.toFixed(1)}" fill="${resolved.fill}" fill-opacity="${color.opacity.toFixed(2)}" stroke="${objStyle.isFilledStroke ? objStyle.strokePaint : (theme.bgFill ?? '#FFFFFF')}" stroke-width="${objStyle.isFilledStroke ? objStyle.strokeWidth.toFixed(1) : '3.5'}" />`;
+      : isRoundNode
+        ? objStyle.isOutline
+          ? `<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="${nodeRx.toFixed(1)}" fill="none" stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}" />`
+          : `<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="${nodeRx.toFixed(1)}" fill="${resolved.fill}" fill-opacity="${color.opacity.toFixed(2)}" stroke="${objStyle.isFilledStroke ? objStyle.strokePaint : (theme.bgFill ?? '#FFFFFF')}" stroke-width="${objStyle.isFilledStroke ? objStyle.strokeWidth.toFixed(1) : '3.5'}" />`
+        : objStyle.isOutline
+          ? `<ellipse cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" rx="${nodeRx.toFixed(1)}" ry="${nodeRy.toFixed(1)}"${ellipseRot} fill="none" stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}" />`
+          : `<ellipse cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" rx="${nodeRx.toFixed(1)}" ry="${nodeRy.toFixed(1)}"${ellipseRot} fill="${resolved.fill}" fill-opacity="${color.opacity.toFixed(2)}" stroke="${objStyle.isFilledStroke ? objStyle.strokePaint : (theme.bgFill ?? '#FFFFFF')}" stroke-width="${objStyle.isFilledStroke ? objStyle.strokeWidth.toFixed(1) : '3.5'}" />`;
+
+    const opticalOff = useCustom
+      ? getPlacedShapeOpticalOffset({
+          shapePreset: state.shapePreset,
+          customShape: state.customShape,
+          width: nodeW,
+          height: nodeH,
+          preserveAspect: preserveNodeAspect,
+          transform: t,
+        })
+      : { dx: 0, dy: 0 };
 
     nodeParts.push(`
       <g${hitAttr(interactive, hitId, activeHitId)}>
         ${nodeGraphic}
         ${renderShapeMarkerContent({
-          cx: nx,
-          cy: ny,
+          cx: nx + opticalOff.dx + iconOffX,
+          cy: ny + opticalOff.dy + iconOffY,
           icon: item.icon,
           customIcon: item.customIcon,
           badge: badgeStr,
@@ -873,13 +910,17 @@ export function renderTimeline(
       </g>
     `);
 
-    // 2. Auto-Sizing Text Box Content (Zero "..." ellipsis truncation!)
-    const padCardX = 14;
-    const padCardTop = 13;
-    const padCardBot = 13;
+    // 2. Auto-Sizing Text Box Content (Zero "..." ellipsis truncation + Smart Auto-Collapse of Badge Gap!)
+    const padCardX = Math.max(6, Math.min(28, cardBox.paddingX ?? 14));
+    const padCardTop = Math.max(6, Math.min(28, cardBox.paddingY ?? 13));
+    const padCardBot = padCardTop;
+    const textOffsetY = Math.max(-20, Math.min(24, cardBox.textOffsetY ?? 0));
+    const autoCollapseBadgeGap = cardBox.autoCollapseBadgeGap !== false;
+    const align = cardBox.textAlign ?? 'left';
+
     const effTitleSize = isSingleRow ? titleSize : Math.max(12, titleSize - 1);
     const effBodySize = isSingleRow ? Math.max(10.5, bodySize - 0.5) : Math.max(10, bodySize - 1.2);
-    const innerW = Math.max(84, cardW - padCardX * 2);
+    const innerW = Math.max(80, cardW - padCardX * 2);
     const titleChars = Math.max(8, Math.floor(innerW / (effTitleSize * 0.56)));
     const descChars = Math.max(11, Math.floor(innerW / (effBodySize * 0.53)));
 
@@ -890,20 +931,41 @@ export function renderTimeline(
     const descStep = effBodySize * Math.max(1.22, typo.lineHeight * 0.92);
 
     const numFontSize = Math.max(9.5, Math.min(18, state.markers.numberSize * 0.68));
-    const pillH = Math.max(20, numFontSize + 8);
-    const pillW = Math.max(32, badgeStr.length * (numFontSize * 0.66) + 14);
+    const badgeDims = computeBadgeBoxDims(badgeBox, badgeStr, numFontSize);
+    const pillW = badgeDims.w;
+    const pillH = badgeDims.h;
     const iconBadgeSize = Math.max(18, Math.min(28, state.markers.iconSize * 0.82));
     const hasTopMarker = showTextNum || showTextIcon;
     const topMarkerH = hasTopMarker
       ? Math.max(showTextNum ? pillH : 0, showTextIcon ? iconBadgeSize : 0)
       : 0;
-    const topReserve = hasTopMarker ? topMarkerH + 8 : 0;
+
+    // Automatically collapse reserved top gap when user drags the badge away to a corner/edge/bottom
+    let topReserve = hasTopMarker ? topMarkerH + 8 : 0;
+    if (showTextNum && !showTextIcon && autoCollapseBadgeGap) {
+      const movedAboveEdge = badgeSync.dv <= -Math.max(8, pillH * 0.42);
+      const movedBelowTitle = badgeSync.dv >= titleLines.length * titleStep + 14;
+      const movedFarSideways =
+        (align === 'left' && badgeSync.du >= Math.max(pillW * 1.15, cardW * 0.34)) ||
+        (align === 'right' && badgeSync.du <= -Math.max(pillW * 1.15, cardW * 0.34));
+      if (movedAboveEdge || movedBelowTitle || movedFarSideways) {
+        // Leave a tiny 4px cushion only if badge still dips near the text column top
+        const dipsNearTitle =
+          movedAboveEdge &&
+          !movedFarSideways &&
+          badgeSync.dv > -pillH * 0.85;
+        topReserve = dipsNearTitle ? 5 : 0;
+      }
+    }
 
     const accentTopExtra = cardBox.shape === 'accent-bar' ? 4 : 0;
     const textBlockH =
       titleLines.length * titleStep +
       (descLines.length > 0 ? (titleLines.length > 0 ? 5 : 0) + descLines.length * descStep : 0);
-    const cardH = Math.max(70, padCardTop + accentTopExtra + topReserve + textBlockH + padCardBot);
+    const cardH = Math.max(
+      62,
+      padCardTop + accentTopExtra + topReserve + textBlockH + padCardBot + Math.max(0, textOffsetY)
+    );
 
     const pointerPad = cardBox.shape === 'speech-pointer' ? 10 : 0;
     const rawBaseCardX = Math.max(
@@ -1008,7 +1070,6 @@ export function renderTimeline(
     );
 
     // 5. Text Alignment inside Card (Left / Center / Right)
-    const align = cardBox.textAlign ?? 'left';
     const textAnchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
     const textX =
       align === 'center'
@@ -1032,7 +1093,7 @@ export function renderTimeline(
       frameClass: interactive ? 'svg-text-box-frame' : '',
     });
 
-    // 7. Number Badge (Synced Draggable across all text boxes!) + Optional Text Icon
+    // 7. Customizable Number Badge (8 shapes + Custom SVG + Solid/Line/Fill+Stroke/None + Gradients + Synced Drag!)
     const pillBg =
       itemPaints.badgeBg ??
       (isSolidCard
@@ -1040,11 +1101,17 @@ export function renderTimeline(
           ? 'rgba(255,255,255,0.22)'
           : 'rgba(11,15,20,0.14)'
         : resolved.fill);
+    const isHollowBadge =
+      badgeBox?.renderStyle === 'outline' || badgeBox?.renderStyle === 'none';
     const pillTxt =
       itemPaints.numberColor ??
-      (itemPaints.badgeBgPrimaryHex
-        ? getContrastText(itemPaints.badgeBgPrimaryHex)
-        : color.textOnBase);
+      (isHollowBadge
+        ? isSolidCard
+          ? color.textOnBase
+          : color.base
+        : itemPaints.badgeBgPrimaryHex
+          ? getContrastText(itemPaints.badgeBgPrimaryHex)
+          : color.textOnBase);
     const iconTxt = itemPaints.iconColor ?? (isSolidCard ? color.textOnBase : color.base);
 
     const topRowY = cardY + padCardTop + accentTopExtra;
@@ -1058,15 +1125,39 @@ export function renderTimeline(
     const badgeX = baseBadgeX + badgeSync.du;
     const badgeY = baseBadgeY + badgeSync.dv;
 
+    let badgeStrokePaint = isSolidCard ? color.textOnBase : color.base;
+    if (badgeBox?.strokePaint) {
+      const rSt = resolvePaintSpec(
+        `tl-bst-${i}`,
+        badgeBox.strokePaint,
+        color.base,
+        { x: badgeX, y: badgeY, w: pillW, h: pillH }
+      );
+      if (rSt.def) defsArr.push(rSt.def);
+      badgeStrokePaint = rSt.paint;
+    }
+
     let badgeMarkup = '';
     if (showTextNum) {
+      const badgeBgSvg = renderBadgeBoxShape({
+        badgeBox,
+        x: badgeX,
+        y: badgeY,
+        w: pillW,
+        h: pillH,
+        fillPaint: pillBg,
+        strokePaint: badgeStrokePaint,
+        fillOpacity: isSolidCard ? 1 : color.opacity,
+      });
+      const textShiftY = badgeBox?.shape === 'shield' ? -pillH * 0.06 : 0;
+      const textShiftX = badgeBox?.shape === 'ribbon' ? pillW * 0.03 : 0;
       const badgeInner = `
-        <rect x="${badgeX.toFixed(1)}" y="${badgeY.toFixed(1)}" width="${pillW.toFixed(1)}" height="${pillH.toFixed(1)}" rx="${(pillH / 2).toFixed(1)}" fill="${pillBg}" fill-opacity="${isSolidCard ? '1' : color.opacity.toFixed(2)}" />
-        <text x="${(badgeX + pillW / 2).toFixed(1)}" y="${(badgeY + pillH / 2 + numFontSize * 0.35).toFixed(1)}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${numFontSize.toFixed(1)}" font-weight="700" fill="${pillTxt}">${escapeXml(badgeStr)}</text>
+        ${badgeBgSvg}
+        <text x="${(badgeX + pillW / 2 + textShiftX).toFixed(1)}" y="${(badgeY + pillH / 2 + numFontSize * 0.35 + textShiftY).toFixed(1)}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${numFontSize.toFixed(1)}" font-weight="700" fill="${pillTxt}">${escapeXml(badgeStr)}</text>
       `;
       badgeMarkup = interactive
         ? `<g class="svg-badge-drag-handle" data-badge-drag="${i}" data-badge-base-x="${baseBadgeX.toFixed(1)}" data-badge-base-y="${baseBadgeY.toFixed(1)}" data-badge-w="${pillW.toFixed(1)}" data-badge-h="${pillH.toFixed(1)}" data-badge-card-w="${cardW.toFixed(1)}" data-badge-card-h="${cardH.toFixed(1)}">
-            <rect class="svg-badge-halo" x="${(badgeX - 3.5).toFixed(1)}" y="${(badgeY - 3.5).toFixed(1)}" width="${(pillW + 7).toFixed(1)}" height="${(pillH + 7).toFixed(1)}" rx="${(pillH / 2 + 3.5).toFixed(1)}" fill="rgba(47,91,255,0.14)" stroke="#2F5BFF" stroke-width="1.3" stroke-dasharray="3 2" />
+            <rect class="svg-badge-halo" x="${(badgeX - 3.5).toFixed(1)}" y="${(badgeY - 3.5).toFixed(1)}" width="${(pillW + 7).toFixed(1)}" height="${(pillH + 7).toFixed(1)}" rx="${(Math.min(pillW, pillH) / 2 + 3.5).toFixed(1)}" fill="rgba(47,91,255,0.14)" stroke="#2F5BFF" stroke-width="1.3" stroke-dasharray="3 2" />
             ${badgeInner}
           </g>`
         : badgeInner;
@@ -1092,10 +1183,13 @@ export function renderTimeline(
       );
     }
 
-    const titleFirstY = cardY + padCardTop + accentTopExtra + topReserve + effTitleSize * 0.82;
+    const titleFirstY =
+      cardY + padCardTop + accentTopExtra + topReserve + textOffsetY + effTitleSize * 0.82;
     const descFirstY =
       titleFirstY +
-      (titleLines.length > 0 ? (titleLines.length - 1) * titleStep + effTitleSize * 0.35 + 6 + effBodySize * 0.78 : effBodySize * 0.78);
+      (titleLines.length > 0
+        ? (titleLines.length - 1) * titleStep + effTitleSize * 0.35 + 6 + effBodySize * 0.78
+        : effBodySize * 0.78);
 
     const cardInnerSvg = `
       ${cardFrameSvg}
@@ -1127,7 +1221,7 @@ export function renderTimeline(
     `);
   });
 
-  // Layer order: Rails -> Connectors -> Nodes -> Text Boxes (so anchor dots & cards stay crisp and interactive)
+  // Layer order: Rails -> Nodes -> Connectors -> Text Boxes (so anchor dots & cards stay crisp and interactive)
   return {
     defs: defsArr.join('\n'),
     body: `<g id="timeline-template">${railParts.join('\n')}${nodeParts.join('\n')}${connectorParts.join('\n')}${cardParts.join('\n')}</g>`,
