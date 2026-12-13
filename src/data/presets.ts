@@ -107,6 +107,15 @@ export const INITIAL_STATE: InfographicState = {
     strokeWidth: 2.5,
     strokePaint: null,
   },
+  cardBox: {
+    shape: 'rounded',
+    renderStyle: 'filled-stroke',
+    colorMode: 'item-tinted',
+    strokeWidth: 1.4,
+    cornerRadius: 14,
+    textAlign: 'left',
+    customShape: null,
+  },
   transform: {
     unitRotate: 0,
     unitFlipH: false,
@@ -125,6 +134,7 @@ export const INITIAL_STATE: InfographicState = {
     iconSize: 22,
     iconStrokeWidth: 2.1,
     numberSize: 14,
+    badgeSyncOffset: { du: 0, dv: 0 },
   },
   connector: {
     style: 'solid',

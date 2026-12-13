@@ -77,7 +77,7 @@ export function ArtboardCanvas({
   const [fitScale, setFitScale] = useState(0.75);
   const [manualZoom, setManualZoom] = useState<number | null>(null);
 
-  // Live 60fps anchor & independent text-box drag state (committed as a single Undo step on pointer up)
+  // Live 60fps anchor, badge, & independent text-box drag state (committed as a single Undo step on pointer up)
   const [liveDrag, setLiveDrag] = useState<
     | {
         kind: 'anchor-sync';
@@ -96,6 +96,14 @@ export function ArtboardCanvas({
         guidePos?: number;
       }
     | {
+        kind: 'badge-sync';
+        pointIndex: number;
+        du: number;
+        dv: number;
+        axisLock: 'x' | 'y' | null;
+        guidePos?: number;
+      }
+    | {
         kind: 'text';
         pointIndex: number;
         dx: number;
@@ -106,7 +114,7 @@ export function ArtboardCanvas({
     | null
   >(null);
   const dragRef = useRef<{
-    kind: 'anchor-sync' | 'anchor-single' | 'text';
+    kind: 'anchor-sync' | 'anchor-single' | 'badge-sync' | 'text';
     pointerId: number;
     captured: boolean;
     pointIndex: number;
@@ -114,13 +122,15 @@ export function ArtboardCanvas({
     baseY: number;
     boxW?: number;
     boxH?: number;
+    cardW?: number;
+    cardH?: number;
     matrix: [number, number, number, number];
     startClientX: number;
     startClientY: number;
     lastClientX: number;
     lastClientY: number;
-    startA: number; // startDu (anchor-sync) or startDx (anchor-single / text)
-    startB: number; // startDv (anchor-sync) or startDy (anchor-single / text)
+    startA: number; // startDu (anchor-sync / badge-sync) or startDx (anchor-single / text)
+    startB: number; // startDv (anchor-sync / badge-sync) or startDy (anchor-single / text)
     currentA: number;
     currentB: number;
     hasMoved: boolean;
@@ -206,6 +216,11 @@ export function ArtboardCanvas({
     (p) => p.textOffset && (p.textOffset.dx !== 0 || p.textOffset.dy !== 0)
   );
 
+  const hasCustomBadgeOffset = Boolean(
+    state.markers.badgeSyncOffset &&
+      (state.markers.badgeSyncOffset.du !== 0 || state.markers.badgeSyncOffset.dv !== 0)
+  );
+
   const resetAllAnchors = () => {
     onChange((prev) => ({
       ...prev,
@@ -216,6 +231,17 @@ export function ArtboardCanvas({
       points: prev.points.map((pt) => (pt.anchorOffset ? { ...pt, anchorOffset: undefined } : pt)),
     }));
     onNotify?.('All anchors reset to default positions');
+  };
+
+  const resetAllBadges = () => {
+    onChange((prev) => ({
+      ...prev,
+      markers: {
+        ...prev.markers,
+        badgeSyncOffset: { du: 0, dv: 0 },
+      },
+    }));
+    onNotify?.('All number badges reset to default positions');
   };
 
   const resetAllTextPositions = () => {
@@ -260,6 +286,15 @@ export function ArtboardCanvas({
             ? { ...pt, anchorOffset: { dx: liveDrag.dx, dy: liveDrag.dy } }
             : pt
         ),
+      };
+    }
+    if (liveDrag.kind === 'badge-sync') {
+      return {
+        ...state,
+        markers: {
+          ...state.markers,
+          badgeSyncOffset: { du: liveDrag.du, dv: liveDrag.dv },
+        },
       };
     }
     return {
@@ -388,7 +423,52 @@ export function ArtboardCanvas({
       return;
     }
 
-    // 2. Check independently draggable callout text box
+    // 2. Check synced draggable number badge inside text box (checked BEFORE text box drag)
+    const badgeEl = target?.closest?.('[data-badge-drag]') as Element | null;
+    if (badgeEl) {
+      const pointIndex = Number(badgeEl.getAttribute('data-badge-drag'));
+      const baseX = Number(badgeEl.getAttribute('data-badge-base-x'));
+      const baseY = Number(badgeEl.getAttribute('data-badge-base-y'));
+      const badgeW = Number(badgeEl.getAttribute('data-badge-w'));
+      const badgeH = Number(badgeEl.getAttribute('data-badge-h'));
+      const cardW = Number(badgeEl.getAttribute('data-badge-card-w'));
+      const cardH = Number(badgeEl.getAttribute('data-badge-card-h'));
+      if (Number.isInteger(pointIndex) && Number.isFinite(baseX) && Number.isFinite(baseY)) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+
+        const existingBadge = state.markers.badgeSyncOffset;
+        const startDu = existingBadge?.du ?? 0;
+        const startDv = existingBadge?.dv ?? 0;
+        dragRef.current = {
+          kind: 'badge-sync',
+          pointerId: e.pointerId,
+          captured: true,
+          pointIndex,
+          baseX,
+          baseY,
+          boxW: Number.isFinite(badgeW) ? badgeW : 36,
+          boxH: Number.isFinite(badgeH) ? badgeH : 20,
+          cardW: Number.isFinite(cardW) ? cardW : 200,
+          cardH: Number.isFinite(cardH) ? cardH : 120,
+          matrix: [1, 0, 0, 1],
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          lastClientX: e.clientX,
+          lastClientY: e.clientY,
+          startA: startDu,
+          startB: startDv,
+          currentA: startDu,
+          currentB: startDv,
+          hasMoved: false,
+        };
+        setLiveDrag({ kind: 'badge-sync', pointIndex, du: startDu, dv: startDv, axisLock: null });
+        return;
+      }
+    }
+
+    // 3. Check independently draggable callout text box
     const textEl = target?.closest?.('[data-text-drag]') as Element | null;
     if (!textEl) return;
 
@@ -503,6 +583,36 @@ export function ArtboardCanvas({
         axisLock,
         guidePos,
       });
+    } else if (drag.kind === 'badge-sync') {
+      const limitX = Math.max(240, (drag.cardW ?? 200) * 1.4);
+      const limitY = Math.max(200, (drag.cardH ?? 120) * 1.4);
+      const nextDu = Math.max(
+        -limitX,
+        Math.min(limitX, Math.round((drag.startA + deltaWorldX) * 2) / 2)
+      );
+      const nextDv = Math.max(
+        -limitY,
+        Math.min(limitY, Math.round((drag.startB + deltaWorldY) * 2) / 2)
+      );
+
+      drag.currentA = nextDu;
+      drag.currentB = nextDv;
+      const bW = drag.boxW ?? 36;
+      const bH = drag.boxH ?? 20;
+      const guidePos =
+        axisLock === 'x'
+          ? drag.baseY + nextDv + bH / 2
+          : axisLock === 'y'
+            ? drag.baseX + nextDu + bW / 2
+            : undefined;
+      setLiveDrag({
+        kind: 'badge-sync',
+        pointIndex: drag.pointIndex,
+        du: nextDu,
+        dv: nextDv,
+        axisLock,
+        guidePos,
+      });
     } else {
       const rawDx = drag.startA + deltaWorldX;
       const rawDy = drag.startB + deltaWorldY;
@@ -610,6 +720,16 @@ export function ArtboardCanvas({
             idx === pointIndex ? { ...pt, anchorOffset: { dx, dy } } : pt
           ),
         }));
+      } else if (drag.kind === 'badge-sync') {
+        const du = drag.currentA;
+        const dv = drag.currentB;
+        onChange((prev) => ({
+          ...prev,
+          markers: {
+            ...prev.markers,
+            badgeSyncOffset: { du, dv },
+          },
+        }));
       } else {
         const { pointIndex, currentA: dx, currentB: dy } = drag;
         onChange((prev) => ({
@@ -658,6 +778,16 @@ export function ArtboardCanvas({
         }));
         onNotify?.(`Anchor ${String(pointIndex + 1).padStart(2, '0')} reset to automatic position`);
       }
+      return;
+    }
+
+    const badgeEl = target?.closest?.('[data-badge-drag]') as Element | null;
+    if (badgeEl) {
+      const existingBadge = state.markers.badgeSyncOffset;
+      if (!existingBadge || (existingBadge.du === 0 && existingBadge.dv === 0)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      resetAllBadges();
       return;
     }
 
@@ -893,6 +1023,21 @@ export function ArtboardCanvas({
             </>
           )}
 
+          {hasCustomBadgeOffset && (
+            <>
+              <div className="h-4 w-px bg-[#DCE4FA] mx-0.5" />
+              <button
+                type="button"
+                onClick={resetAllBadges}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-semibold text-[#2F5BFF] hover:bg-[#EEF2FF] transition-colors whitespace-nowrap cursor-pointer"
+                title="Reset all synced number badges to default positions"
+              >
+                <RotateCcw className="w-3 h-3" />
+                Reset Badges
+              </button>
+            </>
+          )}
+
           {hasCustomTextOffsets && (
             <>
               <div className="h-4 w-px bg-[#DCE4FA] mx-0.5" />
@@ -982,13 +1127,15 @@ export function ArtboardCanvas({
                 ? 'Synced Anchors (All Shapes)'
                 : liveDrag.kind === 'anchor-single'
                   ? `Anchor ${String(liveDrag.pointIndex + 1).padStart(2, '0')} (Single)`
-                  : `Text Box ${String(liveDrag.pointIndex + 1).padStart(2, '0')} (Independent)`}
+                  : liveDrag.kind === 'badge-sync'
+                    ? 'Synced Number Badges (All Boxes)'
+                    : `Text Box ${String(liveDrag.pointIndex + 1).padStart(2, '0')} (Independent)`}
             </span>
             <span className="font-mono text-[11px] text-white/85 tabular-nums">
-              {liveDrag.kind === 'anchor-sync'
-                ? `U: ${liveDrag.du >= 0 ? `+${liveDrag.du}` : liveDrag.du} · V: ${
+              {liveDrag.kind === 'anchor-sync' || liveDrag.kind === 'badge-sync'
+                ? `X: ${liveDrag.du >= 0 ? `+${liveDrag.du}` : liveDrag.du}px · Y: ${
                     liveDrag.dv >= 0 ? `+${liveDrag.dv}` : liveDrag.dv
-                  }`
+                  }px`
                 : `X: ${liveDrag.dx >= 0 ? `+${liveDrag.dx}` : liveDrag.dx}px · Y: ${
                     liveDrag.dy >= 0 ? `+${liveDrag.dy}` : liveDrag.dy
                   }px`}
@@ -1035,7 +1182,7 @@ export function ArtboardCanvas({
               {dims.width} × {dims.height}px
             </span>
             <span aria-hidden="true">·</span>
-            <span>Drag text or anchors (hold Shift for straight line)</span>
+            <span>Drag text, anchors, or badges (hold Shift for straight line)</span>
           </div>
         )}
 

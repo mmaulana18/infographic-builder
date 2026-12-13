@@ -85,7 +85,26 @@
   stroke: rgba(47, 91, 255, 0.45);
   stroke-width: 1.4;
   stroke-dasharray: 4 3;
-  fill: rgba(47, 91, 255, 0.04);
+}
+
+/* Interactive synced draggable number badges inside text boxes (never exported) */
+.svg-badge-drag-handle {
+  cursor: grab;
+  touch-action: none;
+}
+
+.svg-badge-drag-handle:active {
+  cursor: grabbing;
+}
+
+.svg-badge-drag-handle .svg-badge-halo {
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.svg-badge-drag-handle:hover .svg-badge-halo,
+.svg-badge-drag-handle.is-dragging .svg-badge-halo {
+  opacity: 1;
 }
 
 /* Clean custom scrollbars for studio inspector */

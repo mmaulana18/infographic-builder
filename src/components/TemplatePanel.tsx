@@ -8,10 +8,17 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
+  AlignLeft,
+  AlignCenter,
+  AlignRight,
 } from 'lucide-react';
 import {
   AnchorDotStyle,
   BarSkin,
+  CardBoxColorMode,
+  CardBoxConfig,
+  CardBoxRenderStyle,
+  CardBoxShapeId,
   ConnectorStyle,
   InfographicState,
   LineSkin,
@@ -22,9 +29,10 @@ import {
   ShapePresetId,
   StepsLayout,
   TemplateId,
+  TextAlign,
 } from '../types/infographic';
 import { TEMPLATE_CATALOG } from '../data/presets';
-import { DEFAULT_TRANSFORM, SHAPE_PRESETS } from '../engine/shapeEngine';
+import { CARD_BOX_SHAPES, DEFAULT_TRANSFORM, SHAPE_PRESETS } from '../engine/shapeEngine';
 import {
   MAX_RECOLORABLE_SVG_COLORS,
   parseCustomSvgFile,
@@ -140,16 +148,99 @@ function ShapePresetIcon({ id, active }: { id: ShapePresetId; active: boolean })
   }
 }
 
+const CARD_BOX_RENDER_STYLES: Array<{ id: CardBoxRenderStyle; label: string }> = [
+  { id: 'filled-stroke', label: 'Fill + Stroke' },
+  { id: 'solid', label: 'Solid Fill' },
+  { id: 'outline', label: 'Line (Outline)' },
+  { id: 'none', label: 'Borderless (None)' },
+];
+
+const CARD_BOX_COLOR_MODES: Array<{ id: CardBoxColorMode; label: string }> = [
+  { id: 'item-tinted', label: 'Item Tinted (Auto)' },
+  { id: 'item-solid', label: 'Item Solid (Auto)' },
+  { id: 'neutral', label: 'Neutral Card' },
+];
+
+function CardBoxShapeIcon({ id, active }: { id: CardBoxShapeId; active: boolean }) {
+  const stroke = active ? '#2F5BFF' : '#64748B';
+  const fill = active ? 'rgba(47,91,255,0.14)' : 'rgba(100,116,139,0.1)';
+  switch (id) {
+    case 'sharp':
+      return (
+        <svg viewBox="0 0 28 20" className="w-6 h-4">
+          <rect x="2" y="2.5" width="24" height="15" rx="0" fill={fill} stroke={stroke} strokeWidth="1.6" />
+        </svg>
+      );
+    case 'chamfer':
+      return (
+        <svg viewBox="0 0 28 20" className="w-6 h-4">
+          <path d="M6 2.5 H22 L26 6.5 V13.5 L22 17.5 H6 L2 13.5 V6.5 Z" fill={fill} stroke={stroke} strokeWidth="1.6" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'pill':
+      return (
+        <svg viewBox="0 0 28 20" className="w-6 h-4">
+          <rect x="2" y="3" width="24" height="14" rx="7" fill={fill} stroke={stroke} strokeWidth="1.6" />
+        </svg>
+      );
+    case 'speech-pointer':
+      return (
+        <svg viewBox="0 0 28 20" className="w-6 h-4">
+          <path d="M5 2 H23 Q26 2 26 5 V12 Q26 15 23 15 H17 L14 18.5 L11 15 H5 Q2 15 2 12 V5 Q2 2 5 2 Z" fill={fill} stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'ticket':
+      return (
+        <svg viewBox="0 0 28 20" className="w-6 h-4">
+          <path d="M4 2.5 H24 Q26 2.5 26 4.5 V7.5 A2.5 2.5 0 0 0 26 12.5 V15.5 Q26 17.5 24 17.5 H4 Q2 17.5 2 15.5 V12.5 A2.5 2.5 0 0 0 2 7.5 V4.5 Q2 2.5 4 2.5 Z" fill={fill} stroke={stroke} strokeWidth="1.5" strokeLinejoin="round" />
+        </svg>
+      );
+    case 'accent-bar':
+      return (
+        <svg viewBox="0 0 28 20" className="w-6 h-4">
+          <rect x="2" y="2.5" width="24" height="15" rx="3.5" fill={fill} stroke={stroke} strokeWidth="1.4" />
+          <path d="M5.5 2.5 H22.5 Q26 2.5 26 5.5 H2 Q2 2.5 5.5 2.5 Z" fill={stroke} />
+        </svg>
+      );
+    case 'minimal':
+      return (
+        <svg viewBox="0 0 28 20" className="w-6 h-4">
+          <line x1="4" y1="7" x2="18" y2="7" stroke={stroke} strokeWidth="1.5" strokeOpacity="0.45" strokeLinecap="round" />
+          <line x1="4" y1="11" x2="22" y2="11" stroke={stroke} strokeWidth="1.3" strokeOpacity="0.3" strokeLinecap="round" />
+          <line x1="3" y1="16" x2="25" y2="16" stroke={stroke} strokeWidth="2.2" strokeLinecap="round" />
+        </svg>
+      );
+    case 'rounded':
+    default:
+      return (
+        <svg viewBox="0 0 28 20" className="w-6 h-4">
+          <rect x="2" y="2.5" width="24" height="15" rx="4" fill={fill} stroke={stroke} strokeWidth="1.6" />
+        </svg>
+      );
+  }
+}
+
 export function TemplatePanel({ state, onChange, onNotify }: Props) {
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const cardBoxFileRef = useRef<HTMLInputElement | null>(null);
   const [strokePaintOpen, setStrokePaintOpen] = useState(false);
   const [connectorPaintOpen, setConnectorPaintOpen] = useState<'line' | 'anchor' | null>(null);
+  const [cardPaintOpen, setCardPaintOpen] = useState<'fill' | 'stroke' | null>(null);
 
   const t: ObjectTransform = state.transform ?? DEFAULT_TRANSFORM;
   const objStyle = state.objectStyle ?? {
     renderStyle: 'solid' as ObjectRenderStyle,
     strokeWidth: 2.5,
     strokePaint: null,
+  };
+  const cardBox: CardBoxConfig = state.cardBox ?? {
+    shape: 'rounded',
+    renderStyle: 'filled-stroke',
+    colorMode: 'item-tinted',
+    strokeWidth: 1.4,
+    cornerRadius: 14,
+    textAlign: 'left',
+    customShape: null,
   };
   const savedSwatches = state.colors.savedSwatches ?? ['#0B1A5C', '#2F5BFF', '#D4F53C', '#0B0F14'];
 
@@ -160,8 +251,15 @@ export function TemplatePanel({ state, onChange, onNotify }: Props) {
     }));
   };
 
+  const updateCardBox = (patch: Partial<CardBoxConfig>) => {
+    onChange((prev) => ({
+      ...prev,
+      cardBox: { ...(prev.cardBox ?? cardBox), ...patch },
+    }));
+  };
+
   const updateElementPaint = (
-    key: 'lineColor' | 'anchorColor',
+    key: 'lineColor' | 'anchorColor' | 'cardFillColor' | 'cardStrokeColor',
     spec: PaintSpec | null
   ) => {
     onChange((prev) => ({
@@ -171,6 +269,35 @@ export function TemplatePanel({ state, onChange, onNotify }: Props) {
         elements: { ...prev.colors.elements, [key]: spec },
       },
     }));
+  };
+
+  const handleCardBoxSvgUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      validateStrictSvgFile(file);
+      const text = await file.text();
+      const parsed = parseCustomSvgFile(text, file.name);
+      updateCardBox({
+        shape: 'custom',
+        customShape: parsed,
+      });
+      if (!parsed.isRecolorable) {
+        onNotify(
+          `Complex SVG detected (${parsed.colorCount} colors, max ${MAX_RECOLORABLE_SVG_COLORS}). Color editing is locked to preserve original artwork.`,
+          true
+        );
+      } else {
+        onNotify(
+          `Custom text box "${parsed.name}" applied (${parsed.colorCount} ${
+            parsed.colorCount === 1 ? 'color' : 'colors'
+          } — recolorable)`
+        );
+      }
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to load SVG file.', true);
+    }
   };
 
   const isTransformed =
@@ -862,6 +989,40 @@ export function TemplatePanel({ state, onChange, onNotify }: Props) {
           </div>
         )}
 
+        {/* Synced Number Badge Positioning Reset */}
+        <div className="pt-2.5 border-t border-[#EEF2FF] flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <span className="block text-[11px] font-bold text-[#0B1A5C]">Number Badge Position</span>
+            <span className="block text-[10px] text-[#6E7C99]">
+              Drag any number badge to move all in sync (double-click to reset)
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={
+              !(
+                state.markers.badgeSyncOffset &&
+                (state.markers.badgeSyncOffset.du !== 0 || state.markers.badgeSyncOffset.dv !== 0)
+              )
+            }
+            onClick={() => {
+              onChange((prev) => ({
+                ...prev,
+                markers: {
+                  ...prev.markers,
+                  badgeSyncOffset: { du: 0, dv: 0 },
+                },
+              }));
+              onNotify('All number badge positions reset to default');
+            }}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10.5px] font-semibold border border-[#DCE4FA] text-[#485673] hover:text-[#0B0F14] hover:border-[#2F5BFF] disabled:opacity-40 transition-colors whitespace-nowrap cursor-pointer"
+            title="Reset all number badges to default positions"
+          >
+            <RotateCcw className="w-3 h-3" />
+            Reset Badges
+          </button>
+        </div>
+
         {/* Independent Callout Text Box Positioning Reset */}
         <div className="pt-2.5 border-t border-[#EEF2FF] flex items-center justify-between gap-2">
           <div className="min-w-0">
@@ -893,6 +1054,297 @@ export function TemplatePanel({ state, onChange, onNotify }: Props) {
             Reset Text
           </button>
         </div>
+      </section>
+
+      {/* 4B. FLEXIBLE TEXT BOX STYLE & SHAPE (LIBRARY + CUSTOM SVG UPLOAD + TEXT ORIENTATION) */}
+      <section className="rounded-xl border border-[#DCE4FA] bg-white p-3.5 space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-bold text-[#0B1A5C]">Text Box Style & Shape</h3>
+            <p className="text-[10.5px] text-[#6E7C99]">
+              Auto-sizing box frame, mode, color, and text orientation
+            </p>
+          </div>
+          <input
+            ref={cardBoxFileRef}
+            type="file"
+            accept=".svg,image/svg+xml"
+            onChange={handleCardBoxSvgUpload}
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => cardBoxFileRef.current?.click()}
+            className="inline-flex items-center gap-1 px-2 py-1.5 text-[10.5px] font-bold rounded-lg bg-[#0B1A5C] text-white hover:bg-[#2F5BFF] transition-colors whitespace-nowrap cursor-pointer"
+            title="Upload custom .svg shape for text boxes"
+          >
+            <Upload className="w-3 h-3" />
+            Upload SVG
+          </button>
+        </div>
+
+        {/* Built-in Geometric & Editorial Text Box Library */}
+        <div className="grid grid-cols-4 gap-1.5">
+          {CARD_BOX_SHAPES.map((shape) => {
+            const active = cardBox.shape === shape.id;
+            return (
+              <button
+                key={shape.id}
+                type="button"
+                onClick={() => updateCardBox({ shape: shape.id })}
+                className={`flex flex-col items-center gap-1 p-1.5 rounded-lg border text-center transition-all cursor-pointer ${
+                  active
+                    ? 'border-[#2F5BFF] bg-[#EEF2FF]/70 ring-1 ring-[#2F5BFF]/30'
+                    : 'border-[#E6ECFA] bg-[#F8FAFF] hover:border-[#B8C6E8] hover:bg-white'
+                }`}
+                title={shape.desc}
+              >
+                <CardBoxShapeIcon id={shape.id} active={active} />
+                <span className="text-[9.5px] font-semibold text-[#0B0F14] leading-tight truncate max-w-full">
+                  {shape.label}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Custom Uploaded SVG Text Box Preview & Color Controls */}
+        {cardBox.customShape && (
+          <div className="rounded-lg border border-[#2F5BFF]/30 bg-[#F7F9FF] p-2.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => updateCardBox({ shape: 'custom' })}
+                className="text-[11px] font-bold text-[#0B1A5C] truncate text-left flex-1 cursor-pointer"
+              >
+                Custom Box SVG: {cardBox.customShape.name}
+                {cardBox.shape === 'custom' && (
+                  <span className="ml-1.5 font-mono text-[10px] text-[#2F5BFF]">· Active</span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => updateCardBox({ shape: 'rounded', customShape: null })}
+                className="p-1 rounded text-[#6E7C99] hover:text-[#DC2626] cursor-pointer"
+                title="Remove custom text box SVG"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {cardBox.customShape.isRecolorable === false ? (
+              <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2 text-[10px] leading-snug text-amber-900">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-600 mt-0.5" />
+                <span>
+                  <strong>Color editing locked:</strong> Contains{' '}
+                  <strong>{cardBox.customShape.colorCount} colors</strong> (limit{' '}
+                  {MAX_RECOLORABLE_SVG_COLORS}). Original colors preserved.
+                </span>
+              </div>
+            ) : (
+              <label className="flex items-center justify-between text-[10.5px] text-[#485673] cursor-pointer">
+                <span>Match item color automatically</span>
+                <input
+                  type="checkbox"
+                  checked={cardBox.customShape.useColorReplace}
+                  onChange={(e) =>
+                    cardBox.customShape &&
+                    updateCardBox({
+                      customShape: {
+                        ...cardBox.customShape,
+                        useColorReplace: e.target.checked,
+                      },
+                    })
+                  }
+                  className="h-3.5 w-3.5 accent-[#2F5BFF]"
+                />
+              </label>
+            )}
+          </div>
+        )}
+
+        {/* Box Mode + Color Mode */}
+        <div className="grid grid-cols-2 gap-2.5">
+          <label className="space-y-1">
+            <span className="block text-[11px] font-medium text-[#485673]">Box Mode</span>
+            <select
+              value={cardBox.renderStyle}
+              onChange={(e) =>
+                updateCardBox({ renderStyle: e.target.value as CardBoxRenderStyle })
+              }
+              aria-label="Text box render mode"
+              className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[#DCE4FA] bg-[#F8FAFF] text-[#0B0F14] focus:border-[#2F5BFF] focus:bg-white focus:outline-none cursor-pointer"
+            >
+              {CARD_BOX_RENDER_STYLES.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="space-y-1">
+            <span className="block text-[11px] font-medium text-[#485673]">Color Style</span>
+            <select
+              value={cardBox.colorMode}
+              onChange={(e) =>
+                updateCardBox({ colorMode: e.target.value as CardBoxColorMode })
+              }
+              aria-label="Text box color mode"
+              className="w-full px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-[#DCE4FA] bg-[#F8FAFF] text-[#0B0F14] focus:border-[#2F5BFF] focus:bg-white focus:outline-none cursor-pointer"
+            >
+              {CARD_BOX_COLOR_MODES.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+
+        {/* Text Orientation inside Text Box (Left / Center / Right) */}
+        <div className="space-y-1">
+          <span className="block text-[11px] font-medium text-[#485673]">Text Alignment</span>
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                { id: 'left', label: 'Left', Icon: AlignLeft },
+                { id: 'center', label: 'Center', Icon: AlignCenter },
+                { id: 'right', label: 'Right', Icon: AlignRight },
+              ] as Array<{ id: TextAlign; label: string; Icon: typeof AlignLeft }>
+            ).map(({ id, label, Icon }) => {
+              const active = (cardBox.textAlign ?? 'left') === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => updateCardBox({ textAlign: id })}
+                  className={`flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-[#2F5BFF] text-white border-[#2F5BFF]'
+                      : 'bg-[#F8FAFF] text-[#0B1A5C] border-[#DCE4FA] hover:border-[#2F5BFF]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Stroke Thickness & Corner Radius */}
+        {cardBox.renderStyle !== 'none' && (
+          <div className="space-y-2.5">
+            {(cardBox.renderStyle === 'outline' || cardBox.renderStyle === 'filled-stroke') && (
+              <MetricSlider
+                label="Border Thickness"
+                value={cardBox.strokeWidth}
+                min={0.5}
+                max={6}
+                step={0.1}
+                decimals={1}
+                unit="px"
+                compact
+                onChange={(strokeWidth) => updateCardBox({ strokeWidth })}
+              />
+            )}
+
+            {!['sharp', 'pill', 'minimal', 'custom'].includes(cardBox.shape) && (
+              <MetricSlider
+                label="Corner Radius"
+                value={cardBox.cornerRadius}
+                min={0}
+                max={32}
+                step={1}
+                unit="px"
+                compact
+                onChange={(cornerRadius) => updateCardBox({ cornerRadius })}
+              />
+            )}
+
+            {/* Quick Global Override Pickers for Card Fill & Card Border */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setCardPaintOpen((v) => (v === 'fill' ? null : 'fill'))}
+                className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition cursor-pointer ${
+                  cardPaintOpen === 'fill'
+                    ? 'border-[#2F5BFF] bg-[#EEF2FF]'
+                    : 'border-[#DCE4FA] bg-[#F8FAFF] hover:border-[#2F5BFF]/60'
+                }`}
+              >
+                <span
+                  className="h-4 w-4 rounded border border-black/15 shrink-0"
+                  style={{
+                    background: paintSpecToCss(state.colors.elements.cardFillColor, '#F7F9FF'),
+                  }}
+                />
+                <div className="min-w-0">
+                  <span className="block text-[10.5px] font-bold text-[#0B0F14] truncate">
+                    Box Fill
+                  </span>
+                  <span className="block text-[9.5px] font-mono text-[#6E7C99] truncate">
+                    {describePaint(state.colors.elements.cardFillColor)}
+                  </span>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCardPaintOpen((v) => (v === 'stroke' ? null : 'stroke'))}
+                className={`flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition cursor-pointer ${
+                  cardPaintOpen === 'stroke'
+                    ? 'border-[#2F5BFF] bg-[#EEF2FF]'
+                    : 'border-[#DCE4FA] bg-[#F8FAFF] hover:border-[#2F5BFF]/60'
+                }`}
+              >
+                <span
+                  className="h-4 w-4 rounded border border-black/15 shrink-0"
+                  style={{
+                    background: paintSpecToCss(state.colors.elements.cardStrokeColor, '#2F5BFF'),
+                  }}
+                />
+                <div className="min-w-0">
+                  <span className="block text-[10.5px] font-bold text-[#0B0F14] truncate">
+                    Box Border
+                  </span>
+                  <span className="block text-[9.5px] font-mono text-[#6E7C99] truncate">
+                    {describePaint(state.colors.elements.cardStrokeColor)}
+                  </span>
+                </div>
+              </button>
+            </div>
+
+            {cardPaintOpen === 'fill' && (
+              <div className="rounded-lg border border-[#DCE4FA] bg-[#FAFBFD] p-2.5">
+                <PaintEditor
+                  label="Text Box Fill Paint"
+                  value={state.colors.elements.cardFillColor}
+                  fallbackHex="#F7F9FF"
+                  compact
+                  onChange={(spec) => updateElementPaint('cardFillColor', spec)}
+                  onReset={() => updateElementPaint('cardFillColor', null)}
+                  savedSwatches={savedSwatches}
+                />
+              </div>
+            )}
+
+            {cardPaintOpen === 'stroke' && (
+              <div className="rounded-lg border border-[#DCE4FA] bg-[#FAFBFD] p-2.5">
+                <PaintEditor
+                  label="Text Box Border Paint"
+                  value={state.colors.elements.cardStrokeColor}
+                  fallbackHex="#2F5BFF"
+                  compact
+                  onChange={(spec) => updateElementPaint('cardStrokeColor', spec)}
+                  onReset={() => updateElementPaint('cardStrokeColor', null)}
+                  savedSwatches={savedSwatches}
+                />
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {/* 5. TEMPLATE-SPECIFIC CONTEXTUAL SKINS (CLEAN DROPDOWN) */}

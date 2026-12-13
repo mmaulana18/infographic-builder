@@ -250,6 +250,7 @@ export function renderConnectorPath(opts: {
   /** 2x2 local-to-world Jacobian [a, b, c, d]: worldDx = a*du + c*dv, worldDy = b*du + d*dv */
   anchorMatrix?: [number, number, number, number];
   isDragging?: boolean;
+  orientation?: 'horizontal' | 'vertical';
 }): string {
   const {
     x1,
@@ -267,6 +268,7 @@ export function renderConnectorPath(opts: {
     baseAnchorY = y1,
     anchorMatrix = [1, 0, 0, 1],
     isDragging = false,
+    orientation = 'horizontal',
   } = opts;
   if (connector.style === 'none') return '';
 
@@ -279,7 +281,16 @@ export function renderConnectorPath(opts: {
   }
 
   let lineMarkup = '';
-  if (connector.style === 'curved') {
+  if (orientation === 'vertical') {
+    const midY = (y1 + y2) / 2;
+    if (connector.style === 'curved') {
+      lineMarkup = `<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${x1.toFixed(1)} ${midY.toFixed(1)}, ${endX.toFixed(1)} ${midY.toFixed(1)}, ${endX.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${strokeColor}" stroke-width="${sw}" stroke-linecap="round" />`;
+    } else if (Math.abs(x1 - endX) < 1.5) {
+      lineMarkup = `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${endX.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${strokeColor}" stroke-width="${sw}"${dashAttr} stroke-linecap="round" />`;
+    } else {
+      lineMarkup = `<polyline points="${x1.toFixed(1)},${y1.toFixed(1)} ${x1.toFixed(1)},${midY.toFixed(1)} ${endX.toFixed(1)},${midY.toFixed(1)} ${endX.toFixed(1)},${y2.toFixed(1)}" fill="none" stroke="${strokeColor}" stroke-width="${sw}"${dashAttr} stroke-linejoin="round" stroke-linecap="round" />`;
+    }
+  } else if (connector.style === 'curved') {
     const midX = (x1 + endX) / 2;
     lineMarkup = `<path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${midX.toFixed(1)} ${y1.toFixed(1)}, ${elbowX.toFixed(1)} ${y2.toFixed(1)}, ${endX.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${strokeColor}" stroke-width="${sw}" stroke-linecap="round" />`;
   } else {

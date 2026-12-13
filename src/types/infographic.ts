@@ -56,6 +56,20 @@ export type ConnectorStyle = 'solid' | 'dashed' | 'dotted' | 'curved' | 'none';
 export type AnchorDotStyle = 'solid' | 'outline' | 'none';
 export type DividerLineStyle = 'solid' | 'dashed' | 'dotted';
 
+export type CardBoxShapeId =
+  | 'rounded'
+  | 'sharp'
+  | 'chamfer'
+  | 'pill'
+  | 'speech-pointer'
+  | 'ticket'
+  | 'accent-bar'
+  | 'minimal'
+  | 'custom';
+
+export type CardBoxRenderStyle = 'solid' | 'outline' | 'filled-stroke' | 'none';
+export type CardBoxColorMode = 'item-tinted' | 'item-solid' | 'neutral';
+
 export type PageNumberPosition = 'bottom-right' | 'bottom-center' | 'bottom-left' | 'top-right';
 
 /** Open string ID so the icon library can scale freely without artificial caps. */
@@ -182,6 +196,8 @@ export interface MarkerConfig {
   iconSize: number;         // 12..44 px
   iconStrokeWidth: number;  // 1..3.5 px
   numberSize: number;       // 10..34 px
+  /** Shared relative (du, dv) offset when user drags a number badge inside a text box (moves all badges together). */
+  badgeSyncOffset?: { du: number; dv: number };
 }
 
 export interface ConnectorConfig {
@@ -224,6 +240,16 @@ export interface DividerConfig {
   width: number;           // 0.5..6 px
   opacity: number;         // 0.1..1
   paint: PaintSpec | null; // Solid / Linear / Radial (null = auto theme)
+}
+
+export interface CardBoxConfig {
+  shape: CardBoxShapeId;
+  renderStyle: CardBoxRenderStyle;
+  colorMode: CardBoxColorMode;
+  strokeWidth: number;      // 0.5..6 px
+  cornerRadius: number;     // 0..32 px
+  textAlign: TextAlign;     // 'left' | 'center' | 'right'
+  customShape: CustomSvgShape | null;
 }
 
 export interface CustomSvgShape {
@@ -294,6 +320,7 @@ export interface InfographicState {
   stepsLayout: StepsLayout;
   shapePreset: ShapePresetId;
   objectStyle: ObjectStyleConfig;
+  cardBox: CardBoxConfig;
   transform: ObjectTransform;
   markers: MarkerConfig;
   connector: ConnectorConfig;

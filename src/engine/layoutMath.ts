@@ -193,6 +193,62 @@ export function wrapText(text: string, maxChars: number, maxLines = 3): string[]
 }
 
 /**
+ * Word-wrap without ellipsis truncation so flexible auto-sizing cards expand cleanly
+ * to show all user text without cutting off lines with "...".
+ */
+export function wrapTextAuto(text: string, maxChars: number, safetyMaxLines = 14): string[] {
+  const cleaned = text.replace(/\r\n/g, '\n').trim();
+  if (!cleaned) return [];
+  const limit = Math.max(6, Math.floor(maxChars));
+  const lines: string[] = [];
+
+  for (const para of cleaned.split('\n')) {
+    const words = para.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) {
+      if (lines.length < safetyMaxLines) lines.push('');
+      continue;
+    }
+    let current = '';
+    for (const word of words) {
+      if (!current) {
+        if (word.length <= limit) {
+          current = word;
+        } else {
+          // Break unusually long tokens gracefully across lines without ellipsis
+          let rest = word;
+          while (rest.length > limit && lines.length < safetyMaxLines) {
+            lines.push(rest.slice(0, limit));
+            rest = rest.slice(limit);
+          }
+          current = rest;
+        }
+      } else if (current.length + 1 + word.length <= limit) {
+        current = `${current} ${word}`;
+      } else {
+        if (lines.length < safetyMaxLines) lines.push(current);
+        if (word.length <= limit) {
+          current = word;
+        } else {
+          let rest = word;
+          while (rest.length > limit && lines.length < safetyMaxLines) {
+            lines.push(rest.slice(0, limit));
+            rest = rest.slice(limit);
+          }
+          current = rest;
+        }
+      }
+      if (lines.length >= safetyMaxLines) break;
+    }
+    if (current && lines.length < safetyMaxLines) {
+      lines.push(current);
+    }
+    if (lines.length >= safetyMaxLines) break;
+  }
+
+  return lines.slice(0, safetyMaxLines);
+}
+
+/**
  * Largest-remainder integer allocation summing to exactly 100 (for Waffle 10x10).
  */
 export function allocateWaffle100(values: number[]): number[] {

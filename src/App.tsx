@@ -98,12 +98,17 @@ function hydrateState(raw: Partial<InfographicState>): InfographicState {
       ...(raw.objectStyle ?? {}),
       strokePaint: normalizePaintSpec(raw.objectStyle?.strokePaint),
     },
+    cardBox: {
+      ...INITIAL_STATE.cardBox,
+      ...(raw.cardBox ?? {}),
+    },
     transform: { ...INITIAL_STATE.transform, ...(raw.transform ?? {}) },
     markers: {
       ...INITIAL_STATE.markers,
       ...rawMarkers,
       showIcon,
       showNumber,
+      badgeSyncOffset: rawMarkers.badgeSyncOffset ?? { du: 0, dv: 0 },
     },
     connector: {
       style: rawConnector.style ?? INITIAL_STATE.connector.style,

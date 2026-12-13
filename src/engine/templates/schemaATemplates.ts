@@ -2,6 +2,7 @@ import {
   CanvasTheme,
   DerivedItemColor,
   getContrastText,
+  hexToRgb,
   resolveItemFill,
   resolveObjectRenderAttrs,
 } from '../colorEngine';
@@ -13,23 +14,26 @@ import {
   relaxYs,
   transformPinwheelPoint,
   wrapText,
+  wrapTextAuto,
 } from '../layoutMath';
 import {
   applyCompositionToPoint,
   buildCompositionTransform,
   DEFAULT_TRANSFORM,
   hasUniversalCustomShape,
+  renderCardBoxShape,
   renderPlacedCustomShape,
   renderShapeIn700Space,
   transformUnitLocalPoint,
 } from '../shapeEngine';
-import { InfographicState, ObjectTransform } from '../../types/infographic';
+import { CardBoxConfig, InfographicState, ObjectTransform } from '../../types/infographic';
 import {
   applyTextCase,
   CalloutSpec,
   getSvgFontStack,
   hitAttr,
   LayoutBounds,
+  renderConnectorPath,
   renderDeleteBadge,
   renderEditorialCallout,
   renderShapeMarkerContent,
@@ -579,6 +583,11 @@ export function renderTieredStack(
 
 /**
  * 3. Timeline Z-Flow
+ * - Segmented rail lines stop cleanly outside each icon node (zero overlap in Line/Outline or Transparent mode)
+ * - Full Pinwheel-grade Connector & Anchor controls with synced / independent draggable anchors
+ * - Auto-sizing customizable Text Box cards (8 geometric/editorial shapes + Custom SVG upload, Solid/Outline/Fill+Stroke/None, zero "..." truncation, Left/Center/Right text alignment)
+ * - Synced draggable Number Badges inside text boxes (move 1 -> move all proportionally)
+ * - Full Per-Item color reactivity across Icon Shape, Connector Line, Anchor Dot, Text Box Card, and Number Badge
  */
 export function renderTimeline(
   state: InfographicState,
@@ -600,260 +609,528 @@ export function renderTimeline(
   const titleSize = Math.max(12.5, bodySize + 2);
   const strokeW = state.markers.iconStrokeWidth ?? 2.1;
   const defsArr: string[] = [];
-  const parts: string[] = [];
+  const railParts: string[] = [];
+  const nodeParts: string[] = [];
+  const connectorParts: string[] = [];
+  const cardParts: string[] = [];
+
+  const cardBox: CardBoxConfig = state.cardBox ?? {
+    shape: 'rounded',
+    renderStyle: 'filled-stroke',
+    colorMode: 'item-tinted',
+    strokeWidth: 1.4,
+    cornerRadius: 14,
+    textAlign: 'left',
+    customShape: null,
+  };
 
   const showTextNum = shouldShowMarkerIn(state.markers, 'number', 'text');
   const showTextIcon = shouldShowMarkerIn(state.markers, 'icon', 'text');
+  const badgeSync = state.markers.badgeSyncOffset ?? { du: 0, dv: 0 };
+  const isSyncedAnchor = state.connector.anchorSync !== false;
+  const syncAnchorOff = state.connector.syncAnchorOffset;
+  const hasGlobalLineColor = Boolean(state.colors.elements.lineColor);
+  const hasGlobalCardFill = Boolean(state.colors.elements.cardFillColor);
+  const hasGlobalCardStroke = Boolean(state.colors.elements.cardStrokeColor);
+  const hasGlobalTitleColor = Boolean(state.colors.elements.titleColor);
+  const hasGlobalBodyColor = Boolean(state.colors.elements.bodyColor);
 
-  if (n <= 5) {
-    const railY = bounds.contentTop + bounds.contentHeight / 2;
-    const inset = Math.max(46, Math.min(180, 64 - t.spacing * 0.45));
+  const compCx = bounds.width / 2;
+  const compCy = bounds.contentTop + bounds.contentHeight / 2;
+  const isSingleRow = n <= 5;
+  const scale = Math.max(0.6, Math.min(1.4, t.scale || 1));
+  const nodeBoxSize = (isSingleRow ? 56 : 46) * scale;
+  const nodeRadius = useCustom ? nodeBoxSize * 0.46 : (isSingleRow ? 23 : 19) * scale;
+  const railGap = nodeRadius + Math.max(4, state.objectStyle.strokeWidth * 0.8 + 2.5);
+  const railStrokeW = Math.max(2, state.connector.width + 1.8);
+  const railDash = connectorDashAttr(state.connector.style, state.connector.width + 0.6);
+
+  // Precompute base node positions (with composition offset/scale/groupRotate applied)
+  interface TlNodePos {
+    nx: number;
+    ny: number;
+    above: boolean;
+    row: 0 | 1;
+  }
+  const nodes: TlNodePos[] = [];
+  let cardW = 190;
+  let stemLen = 36;
+  let row1Y = compCy;
+  let row2Y = compCy;
+  let bendR = 80;
+  let railRightBase = bounds.width - bounds.padX - 68;
+  let topCount = n;
+
+  if (isSingleRow) {
+    const railY = compCy;
+    const inset = Math.max(48, Math.min(180, 72 - t.spacing * 0.45));
     const leftX = bounds.padX + inset;
     const rightX = bounds.width - bounds.padX - inset;
     const stepX = n === 1 ? 0 : (rightX - leftX) / (n - 1);
-    const cardW = Math.max(130, Math.min(220, n === 1 ? 320 : stepX * 1.06 - t.spacing * 0.25));
+    cardW = Math.max(145, Math.min(240, n === 1 ? 320 : stepX * 1.12 - t.spacing * 0.2));
+    stemLen = Math.max(22, Math.min(72, bounds.contentHeight * 0.1 + t.spacing * 0.22));
 
-    if (state.connector.style !== 'none') {
-      parts.push(
-        `<line x1="${leftX}" y1="${railY}" x2="${rightX}" y2="${railY}" stroke="${theme.connectorColor}" stroke-width="${Math.max(2, state.connector.width + 2.5)}"${connectorDashAttr(state.connector.style, state.connector.width + 1)} stroke-linecap="round" />`
-      );
+    for (let i = 0; i < n; i++) {
+      const rawX = n === 1 ? bounds.width / 2 : leftX + i * stepX;
+      const p = applyCompositionToPoint(rawX, railY, compCx, compCy, t);
+      nodes.push({ nx: p.x, ny: p.y, above: i % 2 === 0, row: 0 });
     }
-
-    items.forEach((item, i) => {
-      const color = palette[i % palette.length];
-      const resolved = resolveItemFill(`tl-fill-${i}`, color, state.colors, i);
-      if (resolved.def) defsArr.push(resolved.def);
-
-      const objStyle = resolveObjectRenderAttrs({
-        idPrefix: `tl-st-${i}`,
-        fillPaint: resolved.fill,
-        foldPaint: resolved.foldFill,
-        color,
-        objectStyle: state.objectStyle,
-        theme,
-        canvasBounds: canvasBox,
-      });
-      if (objStyle.def) defsArr.push(objStyle.def);
-
-      const itemPaints = resolveItemPaints(`tl-item-${i}`, item.overrides, theme, defsArr, canvasBox);
-
-      const nx = n === 1 ? bounds.width / 2 : leftX + i * stepX;
-      const above = i % 2 === 0;
-      const stemLen = Math.max(24, Math.min(82, bounds.contentHeight * 0.13 + t.spacing * 0.25));
-      const cardY = above ? railY - stemLen - 126 : railY + stemLen;
-      const hitId = `point-${i}`;
-      const isActive = interactive && activeHitId === hitId;
-      const badgeStr = item.badge || String(i + 1).padStart(2, '0');
-
-      const titleLines = wrapText(applyTextCase(item.title, typo.titleTransform), Math.max(10, Math.floor((cardW - 24) / (titleSize * 0.56))), 2);
-      const descLines = wrapText(applyTextCase(item.desc, typo.bodyTransform), Math.max(14, Math.floor((cardW - 24) / (bodySize * 0.54))), 3);
-
-      const nodeGraphic = useCustom
-        ? renderPlacedCustomShape({
-            shapePreset: state.shapePreset,
-            customShape: state.customShape,
-            cx: nx,
-            cy: railY,
-            width: 54,
-            height: 54,
-            color,
-            fillPrimary: resolved.fill,
-            fillSecondary: resolved.foldFill,
-            transform: t,
-            objectStyle: state.objectStyle,
-            strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
-          })
-        : objStyle.isOutline
-          ? `<circle cx="${nx.toFixed(1)}" cy="${railY}" r="22" fill="${theme.bgFill ?? '#FFFFFF'}" stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}" />`
-          : `<circle cx="${nx.toFixed(1)}" cy="${railY}" r="22" fill="${resolved.fill}" fill-opacity="${color.opacity.toFixed(2)}" stroke="${objStyle.isFilledStroke ? objStyle.strokePaint : (theme.bgFill ?? '#FFFFFF')}" stroke-width="${objStyle.isFilledStroke ? objStyle.strokeWidth.toFixed(1) : '4'}" />`;
-
-      const pillBg = itemPaints.badgeBg ?? resolved.fill;
-      const pillTxt =
-        itemPaints.numberColor ??
-        (itemPaints.badgeBgPrimaryHex ? getContrastText(itemPaints.badgeBgPrimaryHex) : color.textOnBase);
-      const iconTxt = itemPaints.iconColor ?? color.base;
-
-      const topRowY = cardY + 12;
-      const hasTopMarker = showTextNum || showTextIcon;
-      const textTopY = hasTopMarker ? cardY + 50 : cardY + 28;
-
-      parts.push(`
-        <g${hitAttr(interactive, hitId, activeHitId)}>
-          ${
-            state.connector.style !== 'none'
-              ? `<line x1="${nx.toFixed(1)}" y1="${railY}" x2="${nx.toFixed(1)}" y2="${above ? railY - stemLen : railY + stemLen}" stroke="${itemPaints.connectorColor}" stroke-width="${Math.max(1.2, state.connector.width)}"${connectorDashAttr(state.connector.style, state.connector.width)} />`
-              : ''
-          }
-          ${nodeGraphic}
-          ${renderShapeMarkerContent({
-            cx: nx,
-            cy: railY,
-            icon: item.icon,
-            customIcon: item.customIcon,
-            badge: badgeStr,
-            markers: state.markers,
-            defaultColor: objStyle.innerContrastColor,
-            theme,
-            fontFamily: typo.fontFamily,
-            maxScale: 0.78,
-            iconColorOverride: itemPaints.iconColor,
-            numberColorOverride: itemPaints.numberColor,
-          })}
-          <rect x="${(nx - cardW / 2).toFixed(1)}" y="${cardY.toFixed(1)}" width="${cardW.toFixed(1)}" height="126" rx="14" fill="${itemPaints.cardFill}" stroke="${isActive ? '#2F5BFF' : itemPaints.cardStroke}" stroke-width="${isActive ? 2.2 : 1.2}" />
-          ${
-            showTextNum
-              ? `<rect x="${(nx - cardW / 2 + 14).toFixed(1)}" y="${topRowY.toFixed(1)}" width="36" height="20" rx="10" fill="${pillBg}" fill-opacity="${color.opacity.toFixed(2)}" />
-                 <text x="${(nx - cardW / 2 + 32).toFixed(1)}" y="${(topRowY + 13.5).toFixed(1)}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${Math.min(13, state.markers.numberSize * 0.68).toFixed(1)}" font-weight="700" fill="${pillTxt}">${escapeXml(badgeStr)}</text>`
-              : ''
-          }
-          ${
-            showTextIcon
-              ? renderSvgIcon(
-                  item.icon,
-                  nx - cardW / 2 + (showTextNum ? 64 : 24),
-                  topRowY + 10,
-                  Math.min(20, state.markers.iconSize * 0.8),
-                  iconTxt,
-                  strokeW,
-                  item.customIcon
-                )
-              : ''
-          }
-          ${titleLines
-            .map(
-              (line, idx) =>
-                `<text x="${(nx - cardW / 2 + 14).toFixed(1)}" y="${(textTopY + idx * (titleSize * 1.22)).toFixed(1)}" font-family="${fontStack}" font-size="${titleSize.toFixed(1)}" font-weight="${titleWeight}"${titleStyle} fill="${itemPaints.titleColor}">${escapeXml(line)}</text>`
-            )
-            .join('')}
-          ${descLines
-            .map(
-              (line, idx) =>
-                `<text x="${(nx - cardW / 2 + 14).toFixed(1)}" y="${(textTopY + 4 + titleLines.length * (titleSize * 1.22) + idx * (bodySize * typo.lineHeight * 0.92)).toFixed(1)}" font-family="${fontStack}" font-size="${Math.max(10, bodySize - 1).toFixed(1)}"${bodyStyle} fill="${itemPaints.bodyColor}">${escapeXml(line)}</text>`
-            )
-            .join('')}
-          ${renderDeleteBadge(interactive, isActive, nx + cardW / 2 - 4, cardY + 4, hitId)}
-        </g>
-      `);
-    });
   } else {
-    const topCount = Math.ceil(n / 2);
+    topCount = Math.ceil(n / 2);
     const botCount = n - topCount;
-    const rowSpread = Math.max(0.18, Math.min(0.28, 0.215 + t.spacing * 0.0007));
-    const row1Y = bounds.contentTop + bounds.contentHeight * (0.5 - rowSpread);
-    const row2Y = bounds.contentTop + bounds.contentHeight * (0.5 + rowSpread);
-    const bendR = Math.abs(row2Y - row1Y) / 2;
-    const railLeft = bounds.padX + 68;
-    const railRight = bounds.width - bounds.padX - 68 - bendR * 0.45;
+    const rowSpread = Math.max(0.17, Math.min(0.26, 0.21 + t.spacing * 0.0006));
+    row1Y = bounds.contentTop + bounds.contentHeight * (0.5 - rowSpread);
+    row2Y = bounds.contentTop + bounds.contentHeight * (0.5 + rowSpread);
+    bendR = (Math.abs(row2Y - row1Y) / 2) * scale;
+    const railLeft = bounds.padX + 70;
+    railRightBase = bounds.width - bounds.padX - 70 - bendR * 0.5;
+    cardW = Math.max(
+      128,
+      Math.min(212, ((railRightBase - railLeft) / Math.max(topCount, botCount)) * 0.96 - t.spacing * 0.18)
+    );
+    stemLen = Math.max(18, Math.min(44, 24 + t.spacing * 0.15));
 
-    if (state.connector.style !== 'none') {
-      const snakePath = `M ${railLeft} ${row1Y} L ${railRight} ${row1Y} A ${bendR} ${bendR} 0 0 1 ${railRight} ${row2Y} L ${railLeft} ${row2Y}`;
-      parts.push(
-        `<path d="${snakePath}" fill="none" stroke="${theme.connectorColor}" stroke-width="${Math.max(2.5, state.connector.width + 3)}"${connectorDashAttr(state.connector.style, state.connector.width + 1)} stroke-linecap="round" />`
-      );
-    }
-
-    const cardW = Math.max(120, Math.min(205, ((railRight - railLeft) / Math.max(topCount, botCount)) * 0.94 - t.spacing * 0.2));
-
-    items.forEach((item, i) => {
-      const color = palette[i % palette.length];
-      const resolved = resolveItemFill(`tl-fill-${i}`, color, state.colors, i);
-      if (resolved.def) defsArr.push(resolved.def);
-
-      const objStyle = resolveObjectRenderAttrs({
-        idPrefix: `tl-st-${i}`,
-        fillPaint: resolved.fill,
-        foldPaint: resolved.foldFill,
-        color,
-        objectStyle: state.objectStyle,
-        theme,
-        canvasBounds: canvasBox,
-      });
-      if (objStyle.def) defsArr.push(objStyle.def);
-
-      const itemPaints = resolveItemPaints(`tl-item-${i}`, item.overrides, theme, defsArr, canvasBox);
-
+    for (let i = 0; i < n; i++) {
       const isFirstRow = i < topCount;
-      const ny = isFirstRow ? row1Y : row2Y;
-      let nx = railLeft;
+      const rawY = isFirstRow ? row1Y : row2Y;
+      let rawX = railLeft;
       if (isFirstRow) {
-        nx = railLeft + (i / Math.max(1, topCount - 1)) * (railRight - railLeft);
+        rawX = railLeft + (topCount === 1 ? 0.5 : i / (topCount - 1)) * (railRightBase - railLeft);
       } else {
         const botIdx = i - topCount;
-        nx = railRight - (botCount === 1 ? 0 : botIdx / Math.max(1, botCount - 1)) * (railRight - railLeft);
+        rawX =
+          railRightBase -
+          (botCount === 1 ? 0 : botIdx / Math.max(1, botCount - 1)) * (railRightBase - railLeft);
       }
-
-      const cardAbove = ny < bounds.contentTop + bounds.contentHeight / 2;
-      const cardH = 104;
-      const cardY = cardAbove ? ny - cardH - 34 : ny + 34;
-      const hitId = `point-${i}`;
-      const isActive = interactive && activeHitId === hitId;
-      const badgeStr = item.badge || String(i + 1).padStart(2, '0');
-      const titleLines = wrapText(applyTextCase(item.title, typo.titleTransform), Math.max(10, Math.floor((cardW - 22) / (titleSize * 0.56))), 2);
-      const descLines = wrapText(applyTextCase(item.desc, typo.bodyTransform), Math.max(13, Math.floor((cardW - 22) / (bodySize * 0.55))), 2);
-
-      const nodeGraphic = useCustom
-        ? renderPlacedCustomShape({
-            shapePreset: state.shapePreset,
-            customShape: state.customShape,
-            cx: nx,
-            cy: ny,
-            width: 44,
-            height: 44,
-            color,
-            fillPrimary: resolved.fill,
-            fillSecondary: resolved.foldFill,
-            transform: t,
-            objectStyle: state.objectStyle,
-            strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
-          })
-        : objStyle.isOutline
-          ? `<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="18" fill="${theme.bgFill ?? '#FFFFFF'}" stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}" />`
-          : `<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="18" fill="${resolved.fill}" fill-opacity="${color.opacity.toFixed(2)}" stroke="${objStyle.isFilledStroke ? objStyle.strokePaint : (theme.bgFill ?? '#FFFFFF')}" stroke-width="${objStyle.isFilledStroke ? objStyle.strokeWidth.toFixed(1) : '3.5'}" />`;
-
-      parts.push(`
-        <g${hitAttr(interactive, hitId, activeHitId)}>
-          ${
-            state.connector.style !== 'none'
-              ? `<line x1="${nx.toFixed(1)}" y1="${ny.toFixed(1)}" x2="${nx.toFixed(1)}" y2="${(cardAbove ? ny - 34 : ny + 34).toFixed(1)}" stroke="${itemPaints.connectorColor}" stroke-width="${Math.max(1.2, state.connector.width)}"${connectorDashAttr(state.connector.style, state.connector.width)} />`
-              : ''
-          }
-          ${nodeGraphic}
-          ${renderShapeMarkerContent({
-            cx: nx,
-            cy: ny,
-            icon: item.icon,
-            customIcon: item.customIcon,
-            badge: badgeStr,
-            markers: state.markers,
-            defaultColor: objStyle.innerContrastColor,
-            theme,
-            fontFamily: typo.fontFamily,
-            maxScale: 0.65,
-            iconColorOverride: itemPaints.iconColor,
-            numberColorOverride: itemPaints.numberColor,
-          })}
-          <rect x="${(nx - cardW / 2).toFixed(1)}" y="${cardY.toFixed(1)}" width="${cardW.toFixed(1)}" height="${cardH}" rx="12" fill="${itemPaints.cardFill}" stroke="${isActive ? '#2F5BFF' : itemPaints.cardStroke}" stroke-width="${isActive ? 2.2 : 1.1}" />
-          ${titleLines
-            .map(
-              (line, idx) =>
-                `<text x="${(nx - cardW / 2 + 12).toFixed(1)}" y="${(cardY + 26 + idx * 17).toFixed(1)}" font-family="${fontStack}" font-size="${Math.max(12, titleSize - 1).toFixed(1)}" font-weight="${titleWeight}"${titleStyle} fill="${itemPaints.titleColor}">${escapeXml(line)}</text>`
-            )
-            .join('')}
-          ${descLines
-            .map(
-              (line, idx) =>
-                `<text x="${(nx - cardW / 2 + 12).toFixed(1)}" y="${(cardY + 30 + titleLines.length * 17 + idx * 15).toFixed(1)}" font-family="${fontStack}" font-size="${Math.max(10, bodySize - 1.5).toFixed(1)}"${bodyStyle} fill="${itemPaints.bodyColor}">${escapeXml(line)}</text>`
-            )
-            .join('')}
-          ${renderDeleteBadge(interactive, isActive, nx + cardW / 2 - 4, cardY + 4, hitId)}
-        </g>
-      `);
-    });
+      const p = applyCompositionToPoint(rawX, rawY, compCx, compCy, t);
+      nodes.push({ nx: p.x, ny: p.y, above: isFirstRow, row: isFirstRow ? 0 : 1 });
+    }
   }
 
+  // Helper to emit a segmented rail line stopping cleanly outside both nodes' bounding radii
+  const pushRailSegment = (
+    segId: string,
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    colorA: string,
+    colorB: string
+  ) => {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.hypot(dx, dy);
+    if (dist <= railGap * 2 + 2) return;
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const sx = x1 + ux * railGap;
+    const sy = y1 + uy * railGap;
+    const ex = x2 - ux * railGap;
+    const ey = y2 - uy * railGap;
+
+    let segStroke = theme.connectorColor;
+    if (!hasGlobalLineColor) {
+      if (colorA === colorB) {
+        segStroke = colorA;
+      } else {
+        const gradId = `tl-rail-${segId}`;
+        defsArr.push(
+          `<linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}"><stop offset="0%" stop-color="${colorA}" /><stop offset="100%" stop-color="${colorB}" /></linearGradient>`
+        );
+        segStroke = `url(#${gradId})`;
+      }
+    }
+    railParts.push(
+      `<line x1="${sx.toFixed(1)}" y1="${sy.toFixed(1)}" x2="${ex.toFixed(1)}" y2="${ey.toFixed(1)}" stroke="${segStroke}" stroke-width="${railStrokeW.toFixed(1)}"${railDash} stroke-linecap="round" />`
+    );
+  };
+
+  // Render segmented rails cleanly outside every icon node (prevents hollow outline overlap)
+  if (state.connector.style !== 'none' && n > 1) {
+    if (isSingleRow) {
+      for (let i = 0; i < n - 1; i++) {
+        pushRailSegment(
+          `${i}`,
+          nodes[i].nx,
+          nodes[i].ny,
+          nodes[i + 1].nx,
+          nodes[i + 1].ny,
+          palette[i % palette.length].base,
+          palette[(i + 1) % palette.length].base
+        );
+      }
+    } else {
+      // Row 1 segments (left -> right)
+      for (let i = 0; i < topCount - 1; i++) {
+        pushRailSegment(
+          `r1-${i}`,
+          nodes[i].nx,
+          nodes[i].ny,
+          nodes[i + 1].nx,
+          nodes[i + 1].ny,
+          palette[i % palette.length].base,
+          palette[(i + 1) % palette.length].base
+        );
+      }
+      // Right-hand serpentine U-bend from last node of row 1 to first node of row 2
+      if (topCount < n) {
+        const nTopLast = nodes[topCount - 1];
+        const nBotFirst = nodes[topCount];
+        const startX = nTopLast.nx + railGap;
+        const endX = nBotFirst.nx + railGap;
+        const arcR = Math.max(18, Math.abs(nBotFirst.ny - nTopLast.ny) / 2);
+        const turnX = Math.max(startX, endX) + 12;
+        const cTop = palette[(topCount - 1) % palette.length].base;
+        const cBot = palette[topCount % palette.length].base;
+        let arcStroke = theme.connectorColor;
+        if (!hasGlobalLineColor) {
+          const gradId = 'tl-rail-ubend';
+          defsArr.push(
+            `<linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" x1="${turnX.toFixed(1)}" y1="${nTopLast.ny.toFixed(1)}" x2="${turnX.toFixed(1)}" y2="${nBotFirst.ny.toFixed(1)}"><stop offset="0%" stop-color="${cTop}" /><stop offset="100%" stop-color="${cBot}" /></linearGradient>`
+          );
+          arcStroke = `url(#${gradId})`;
+        }
+        const d = `M ${startX.toFixed(1)} ${nTopLast.ny.toFixed(1)} L ${turnX.toFixed(1)} ${nTopLast.ny.toFixed(1)} A ${arcR.toFixed(1)} ${arcR.toFixed(1)} 0 0 1 ${turnX.toFixed(1)} ${nBotFirst.ny.toFixed(1)} L ${endX.toFixed(1)} ${nBotFirst.ny.toFixed(1)}`;
+        railParts.push(
+          `<path d="${d}" fill="none" stroke="${arcStroke}" stroke-width="${railStrokeW.toFixed(1)}"${railDash} stroke-linecap="round" />`
+        );
+      }
+      // Row 2 segments (right -> left)
+      for (let i = topCount; i < n - 1; i++) {
+        pushRailSegment(
+          `r2-${i}`,
+          nodes[i].nx,
+          nodes[i].ny,
+          nodes[i + 1].nx,
+          nodes[i + 1].ny,
+          palette[i % palette.length].base,
+          palette[(i + 1) % palette.length].base
+        );
+      }
+    }
+  }
+
+  // Render each Timeline item: Node + Draggable Connector/Anchor + Auto-Sizing Card + Synced Draggable Badge
+  items.forEach((item, i) => {
+    const color = palette[i % palette.length];
+    const resolved = resolveItemFill(`tl-fill-${i}`, color, state.colors, i);
+    if (resolved.def) defsArr.push(resolved.def);
+
+    const objStyle = resolveObjectRenderAttrs({
+      idPrefix: `tl-st-${i}`,
+      fillPaint: resolved.fill,
+      foldPaint: resolved.foldFill,
+      color,
+      objectStyle: state.objectStyle,
+      theme,
+      canvasBounds: canvasBox,
+    });
+    if (objStyle.def) defsArr.push(objStyle.def);
+
+    const itemPaints = resolveItemPaints(`tl-item-${i}`, item.overrides, theme, defsArr, canvasBox);
+    const { nx, ny, above } = nodes[i];
+    const hitId = `point-${i}`;
+    const isActive = interactive && activeHitId === hitId;
+    const badgeStr = (item.badge || String(i + 1).padStart(2, '0')).slice(0, 6);
+
+    // 1. Icon Node Graphic (centered on nx, ny)
+    const nodeGraphic = useCustom
+      ? renderPlacedCustomShape({
+          shapePreset: state.shapePreset,
+          customShape: state.customShape,
+          cx: nx,
+          cy: ny,
+          width: nodeBoxSize,
+          height: nodeBoxSize,
+          color,
+          fillPrimary: resolved.fill,
+          fillSecondary: resolved.foldFill,
+          transform: t,
+          objectStyle: state.objectStyle,
+          strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
+        })
+      : objStyle.isOutline
+        ? `<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="${nodeRadius.toFixed(1)}" fill="none" stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}" />`
+        : `<circle cx="${nx.toFixed(1)}" cy="${ny.toFixed(1)}" r="${nodeRadius.toFixed(1)}" fill="${resolved.fill}" fill-opacity="${color.opacity.toFixed(2)}" stroke="${objStyle.isFilledStroke ? objStyle.strokePaint : (theme.bgFill ?? '#FFFFFF')}" stroke-width="${objStyle.isFilledStroke ? objStyle.strokeWidth.toFixed(1) : '3.5'}" />`;
+
+    nodeParts.push(`
+      <g${hitAttr(interactive, hitId, activeHitId)}>
+        ${nodeGraphic}
+        ${renderShapeMarkerContent({
+          cx: nx,
+          cy: ny,
+          icon: item.icon,
+          customIcon: item.customIcon,
+          badge: badgeStr,
+          markers: state.markers,
+          defaultColor: objStyle.innerContrastColor,
+          theme,
+          fontFamily: typo.fontFamily,
+          maxScale: isSingleRow ? 0.78 * scale : 0.66 * scale,
+          iconColorOverride: itemPaints.iconColor,
+          numberColorOverride: itemPaints.numberColor,
+        })}
+      </g>
+    `);
+
+    // 2. Auto-Sizing Text Box Content (Zero "..." ellipsis truncation!)
+    const padCardX = 14;
+    const padCardTop = 13;
+    const padCardBot = 13;
+    const effTitleSize = isSingleRow ? titleSize : Math.max(12, titleSize - 1);
+    const effBodySize = isSingleRow ? Math.max(10.5, bodySize - 0.5) : Math.max(10, bodySize - 1.2);
+    const innerW = Math.max(84, cardW - padCardX * 2);
+    const titleChars = Math.max(8, Math.floor(innerW / (effTitleSize * 0.56)));
+    const descChars = Math.max(11, Math.floor(innerW / (effBodySize * 0.53)));
+
+    const titleLines = wrapTextAuto(applyTextCase(item.title, typo.titleTransform), titleChars, 6);
+    const descLines = wrapTextAuto(applyTextCase(item.desc, typo.bodyTransform), descChars, 10);
+
+    const titleStep = effTitleSize * Math.max(1.18, typo.lineHeight * 0.86);
+    const descStep = effBodySize * Math.max(1.22, typo.lineHeight * 0.92);
+
+    const numFontSize = Math.max(9.5, Math.min(18, state.markers.numberSize * 0.68));
+    const pillH = Math.max(20, numFontSize + 8);
+    const pillW = Math.max(32, badgeStr.length * (numFontSize * 0.66) + 14);
+    const iconBadgeSize = Math.max(18, Math.min(28, state.markers.iconSize * 0.82));
+    const hasTopMarker = showTextNum || showTextIcon;
+    const topMarkerH = hasTopMarker
+      ? Math.max(showTextNum ? pillH : 0, showTextIcon ? iconBadgeSize : 0)
+      : 0;
+    const topReserve = hasTopMarker ? topMarkerH + 8 : 0;
+
+    const accentTopExtra = cardBox.shape === 'accent-bar' ? 4 : 0;
+    const textBlockH =
+      titleLines.length * titleStep +
+      (descLines.length > 0 ? (titleLines.length > 0 ? 5 : 0) + descLines.length * descStep : 0);
+    const cardH = Math.max(70, padCardTop + accentTopExtra + topReserve + textBlockH + padCardBot);
+
+    const pointerPad = cardBox.shape === 'speech-pointer' ? 10 : 0;
+    const rawBaseCardX = Math.max(
+      bounds.padX - 6,
+      Math.min(bounds.width - bounds.padX - cardW + 6, nx - cardW / 2)
+    );
+    const rawBaseCardY = above
+      ? ny - nodeRadius - stemLen - pointerPad - cardH
+      : ny + nodeRadius + stemLen + pointerPad;
+    const baseCardX = rawBaseCardX;
+    const baseCardY = Math.max(
+      bounds.contentTop - 8,
+      Math.min(bounds.contentBottom - cardH + 8, rawBaseCardY)
+    );
+
+    const textOffset = item.textOffset;
+    const cardX = baseCardX + (textOffset?.dx ?? 0);
+    const cardY = baseCardY + (textOffset?.dy ?? 0);
+
+    // 3. Per-Item Reactive Card & Text Colors (respecting explicit per-item & global overrides)
+    const hasCustomCardFill = Boolean(item.overrides?.cardFillColor || hasGlobalCardFill);
+    const hasCustomCardStroke = Boolean(item.overrides?.cardStrokeColor || hasGlobalCardStroke);
+    const hasCustomTitle = Boolean(item.overrides?.titleColor || hasGlobalTitleColor);
+    const hasCustomBody = Boolean(item.overrides?.bodyColor || hasGlobalBodyColor);
+
+    const isSolidCard =
+      cardBox.colorMode === 'item-solid' &&
+      cardBox.renderStyle !== 'outline' &&
+      cardBox.renderStyle !== 'none';
+
+    let resolvedCardFill = itemPaints.cardFill;
+    let resolvedCardStroke = itemPaints.cardStroke;
+    if (!hasCustomCardFill) {
+      if (cardBox.colorMode === 'item-solid') {
+        resolvedCardFill = resolved.fill;
+      } else if (cardBox.colorMode === 'item-tinted') {
+        if (theme.isDark) {
+          const rgb = hexToRgb(color.base);
+          resolvedCardFill = `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0.16)`;
+        } else {
+          resolvedCardFill = color.tintBg;
+        }
+      }
+    }
+    if (!hasCustomCardStroke) {
+      if (cardBox.colorMode === 'item-solid') {
+        resolvedCardStroke = color.foldDark;
+      } else if (cardBox.colorMode === 'item-tinted') {
+        resolvedCardStroke = color.base;
+      }
+    }
+
+    const cardTitleFill =
+      !hasCustomTitle && isSolidCard ? color.textOnBase : itemPaints.titleColor;
+    const cardBodyFill =
+      !hasCustomBody && isSolidCard
+        ? color.textOnBase === '#FFFFFF'
+          ? 'rgba(255,255,255,0.88)'
+          : 'rgba(11,15,20,0.78)'
+        : itemPaints.bodyColor;
+
+    // 4. Pinwheel-grade Draggable Connector & Anchor (vertical orientation, synced symmetric above/below!)
+    const baseAnchorX = nx;
+    const baseAnchorY = above ? ny - (nodeRadius + 3) : ny + (nodeRadius + 3);
+    const anchorMatrix: [number, number, number, number] = [1, 0, 0, above ? -1 : 1];
+    const [ma, mb, mc, md] = anchorMatrix;
+    const syncWorldDx = syncAnchorOff ? ma * syncAnchorOff.du + mc * syncAnchorOff.dv : 0;
+    const syncWorldDy = syncAnchorOff ? mb * syncAnchorOff.du + md * syncAnchorOff.dv : 0;
+    const ptAnchorOff = isSyncedAnchor ? undefined : item.anchorOffset;
+    const finalAnchorX = baseAnchorX + syncWorldDx + (ptAnchorOff?.dx ?? 0);
+    const finalAnchorY = baseAnchorY + syncWorldDy + (ptAnchorOff?.dy ?? 0);
+
+    // Connect cleanly to the closer top/bottom edge of the card
+    const cardMidY = cardY + cardH / 2;
+    const cardIsAboveAnchor = cardMidY <= finalAnchorY;
+    const connEndX = cardX + cardW / 2;
+    const connEndY = cardIsAboveAnchor
+      ? cardY + cardH + (cardBox.shape === 'speech-pointer' && above ? 10 : 0)
+      : cardY - (cardBox.shape === 'speech-pointer' && !above ? 10 : 0);
+
+    const hasCustomConnectorColor = Boolean(item.overrides?.connectorColor || hasGlobalLineColor);
+    const connectorStroke = hasCustomConnectorColor ? itemPaints.connectorColor : color.base;
+
+    connectorParts.push(
+      renderConnectorPath({
+        x1: finalAnchorX,
+        y1: finalAnchorY,
+        elbowX: finalAnchorX,
+        y2: connEndY,
+        endX: connEndX,
+        connector: state.connector,
+        strokeColor: connectorStroke,
+        dotColor: itemPaints.anchorColor ?? color.base,
+        dotRingColor: theme.bgFill ?? '#FFFFFF',
+        interactive,
+        pointIndex: i,
+        baseAnchorX,
+        baseAnchorY,
+        anchorMatrix,
+        orientation: 'vertical',
+      })
+    );
+
+    // 5. Text Alignment inside Card (Left / Center / Right)
+    const align = cardBox.textAlign ?? 'left';
+    const textAnchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
+    const textX =
+      align === 'center'
+        ? cardX + cardW / 2
+        : align === 'right'
+          ? cardX + cardW - padCardX
+          : cardX + padCardX;
+
+    // 6. Card Frame SVG
+    const cardFrameSvg = renderCardBoxShape({
+      cardBox,
+      x: cardX,
+      y: cardY,
+      w: cardW,
+      h: cardH,
+      fillPaint: resolvedCardFill,
+      strokePaint: resolvedCardStroke,
+      accentPaint: color.base,
+      pointerDir: above ? 'down' : 'up',
+      isActive,
+      frameClass: interactive ? 'svg-text-box-frame' : '',
+    });
+
+    // 7. Number Badge (Synced Draggable across all text boxes!) + Optional Text Icon
+    const pillBg =
+      itemPaints.badgeBg ??
+      (isSolidCard
+        ? color.textOnBase === '#FFFFFF'
+          ? 'rgba(255,255,255,0.22)'
+          : 'rgba(11,15,20,0.14)'
+        : resolved.fill);
+    const pillTxt =
+      itemPaints.numberColor ??
+      (itemPaints.badgeBgPrimaryHex
+        ? getContrastText(itemPaints.badgeBgPrimaryHex)
+        : color.textOnBase);
+    const iconTxt = itemPaints.iconColor ?? (isSolidCard ? color.textOnBase : color.base);
+
+    const topRowY = cardY + padCardTop + accentTopExtra;
+    const baseBadgeX =
+      align === 'center'
+        ? cardX + cardW / 2 - pillW / 2
+        : align === 'right'
+          ? cardX + cardW - padCardX - pillW
+          : cardX + padCardX;
+    const baseBadgeY = topRowY + (topMarkerH - pillH) / 2;
+    const badgeX = baseBadgeX + badgeSync.du;
+    const badgeY = baseBadgeY + badgeSync.dv;
+
+    let badgeMarkup = '';
+    if (showTextNum) {
+      const badgeInner = `
+        <rect x="${badgeX.toFixed(1)}" y="${badgeY.toFixed(1)}" width="${pillW.toFixed(1)}" height="${pillH.toFixed(1)}" rx="${(pillH / 2).toFixed(1)}" fill="${pillBg}" fill-opacity="${isSolidCard ? '1' : color.opacity.toFixed(2)}" />
+        <text x="${(badgeX + pillW / 2).toFixed(1)}" y="${(badgeY + pillH / 2 + numFontSize * 0.35).toFixed(1)}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${numFontSize.toFixed(1)}" font-weight="700" fill="${pillTxt}">${escapeXml(badgeStr)}</text>
+      `;
+      badgeMarkup = interactive
+        ? `<g class="svg-badge-drag-handle" data-badge-drag="${i}" data-badge-base-x="${baseBadgeX.toFixed(1)}" data-badge-base-y="${baseBadgeY.toFixed(1)}" data-badge-w="${pillW.toFixed(1)}" data-badge-h="${pillH.toFixed(1)}" data-badge-card-w="${cardW.toFixed(1)}" data-badge-card-h="${cardH.toFixed(1)}">
+            <rect class="svg-badge-halo" x="${(badgeX - 3.5).toFixed(1)}" y="${(badgeY - 3.5).toFixed(1)}" width="${(pillW + 7).toFixed(1)}" height="${(pillH + 7).toFixed(1)}" rx="${(pillH / 2 + 3.5).toFixed(1)}" fill="rgba(47,91,255,0.14)" stroke="#2F5BFF" stroke-width="1.3" stroke-dasharray="3 2" />
+            ${badgeInner}
+          </g>`
+        : badgeInner;
+    }
+
+    let textIconMarkup = '';
+    if (showTextIcon) {
+      const ix =
+        align === 'right'
+          ? cardX + cardW - padCardX - (showTextNum ? pillW + 10 + iconBadgeSize / 2 : iconBadgeSize / 2)
+          : align === 'center'
+            ? cardX + cardW / 2 + (showTextNum ? pillW / 2 + 12 : 0)
+            : cardX + padCardX + (showTextNum ? pillW + 12 : iconBadgeSize / 2);
+      const iy = topRowY + topMarkerH / 2;
+      textIconMarkup = renderSvgIcon(
+        item.icon,
+        ix,
+        iy,
+        Math.min(20, state.markers.iconSize * 0.8),
+        iconTxt,
+        strokeW,
+        item.customIcon
+      );
+    }
+
+    const titleFirstY = cardY + padCardTop + accentTopExtra + topReserve + effTitleSize * 0.82;
+    const descFirstY =
+      titleFirstY +
+      (titleLines.length > 0 ? (titleLines.length - 1) * titleStep + effTitleSize * 0.35 + 6 + effBodySize * 0.78 : effBodySize * 0.78);
+
+    const cardInnerSvg = `
+      ${cardFrameSvg}
+      ${textIconMarkup}
+      ${titleLines
+        .map(
+          (line, idx) =>
+            `<text x="${textX.toFixed(1)}" y="${(titleFirstY + idx * titleStep).toFixed(1)}" text-anchor="${textAnchor}" font-family="${fontStack}" font-size="${effTitleSize.toFixed(1)}" font-weight="${titleWeight}"${titleStyle} letter-spacing="${typo.letterSpacing}em" fill="${cardTitleFill}">${escapeXml(line)}</text>`
+        )
+        .join('')}
+      ${descLines
+        .map(
+          (line, idx) =>
+            `<text x="${textX.toFixed(1)}" y="${(descFirstY + idx * descStep).toFixed(1)}" text-anchor="${textAnchor}" font-family="${fontStack}" font-size="${effBodySize.toFixed(1)}"${bodyStyle} fill="${cardBodyFill}">${escapeXml(line)}</text>`
+        )
+        .join('')}
+      ${badgeMarkup}
+    `;
+
+    const wrappedCard = interactive
+      ? `<g class="svg-text-drag-handle" data-text-drag="${i}" data-text-base-box-x="${baseCardX.toFixed(1)}" data-text-base-box-y="${baseCardY.toFixed(1)}" data-text-box-w="${cardW.toFixed(1)}" data-text-box-h="${cardH.toFixed(1)}">${cardInnerSvg}</g>`
+      : cardInnerSvg;
+
+    cardParts.push(`
+      <g${hitAttr(interactive, hitId, activeHitId)}>
+        ${wrappedCard}
+        ${renderDeleteBadge(interactive, isActive, cardX + cardW - 4, cardY + 4, hitId)}
+      </g>
+    `);
+  });
+
+  // Layer order: Rails -> Connectors -> Nodes -> Text Boxes (so anchor dots & cards stay crisp and interactive)
   return {
     defs: defsArr.join('\n'),
-    body: `<g id="timeline-template">${wrapCompositionGroup(bounds, t, parts.join('\n'))}</g>`,
+    body: `<g id="timeline-template">${railParts.join('\n')}${nodeParts.join('\n')}${connectorParts.join('\n')}${cardParts.join('\n')}</g>`,
   };
 }
 
