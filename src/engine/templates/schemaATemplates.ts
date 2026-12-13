@@ -40,6 +40,7 @@ import {
   renderConnectorPath,
   renderDeleteBadge,
   renderEditorialCallout,
+  renderNodeResizeHandles,
   renderShapeMarkerContent,
   resolveItemPaints,
   shouldShowMarkerIn,
@@ -180,7 +181,7 @@ export function renderPinwheel(
 
     const isActive = interactive && activeHitId === hitId;
     petalsMarkup.push(`
-      <g${hitAttr(interactive, hitId, activeHitId)}>
+      <g${hitAttr(interactive, hitId, activeHitId)}${interactive ? ' data-hit-part="shape"' : ''}>
         <g transform="${tf}"${isActive ? ` filter="drop-shadow(0 0 8px rgba(47,91,255,0.55))"` : ''}>
           ${shapeContent}
         </g>
@@ -400,7 +401,7 @@ export function renderTieredStack(
       const shapeCenterY = cy + (r - r1) * (0.42 + t.spacing * 0.0025);
       const boxSize = r * 1.9;
       shapesMarkup.push(`
-        <g${hitAttr(interactive, hitId, activeHitId)}>
+        <g${hitAttr(interactive, hitId, activeHitId)}${interactive ? ' data-hit-part="shape"' : ''}>
           ${renderPlacedCustomShape({
             shapePreset: state.shapePreset,
             customShape: state.customShape,
@@ -419,7 +420,7 @@ export function renderTieredStack(
       `);
     } else if (i === 0) {
       shapesMarkup.push(`
-        <g${hitAttr(interactive, hitId, activeHitId)}>
+        <g${hitAttr(interactive, hitId, activeHitId)}${interactive ? ' data-hit-part="shape"' : ''}>
           <circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.toFixed(2)}" ${objStyle.mainAttrs} fill-opacity="${objStyle.isOutline ? '0' : color.opacity.toFixed(2)}" />
         </g>
       `);
@@ -428,7 +429,7 @@ export function renderTieredStack(
       const x1 = cx + r;
       const d = `M ${x0.toFixed(2)} ${cy.toFixed(2)} A ${r.toFixed(2)} ${r.toFixed(2)} 0 0 0 ${x1.toFixed(2)} ${cy.toFixed(2)} Z`;
       shapesMarkup.push(`
-        <g${hitAttr(interactive, hitId, activeHitId)}>
+        <g${hitAttr(interactive, hitId, activeHitId)}${interactive ? ' data-hit-part="shape"' : ''}>
           <path d="${d}" ${objStyle.mainAttrs} fill-opacity="${objStyle.isOutline ? '0' : (color.opacity * 0.94).toFixed(2)}" />
         </g>
       `);
@@ -643,8 +644,8 @@ export function renderTimeline(
   const compCy = bounds.contentTop + bounds.contentHeight / 2;
   const isSingleRow = n <= 5;
   const scale = Math.max(0.6, Math.min(1.4, t.scale || 1));
-  const nodeWScale = Math.max(0.7, Math.min(2.0, state.markers.nodeWidthScale ?? 1));
-  const nodeHScale = Math.max(0.7, Math.min(2.0, state.markers.nodeHeightScale ?? 1));
+  const nodeWScale = Math.max(0.55, Math.min(2.4, state.markers.nodeWidthScale ?? 1));
+  const nodeHScale = Math.max(0.55, Math.min(2.4, state.markers.nodeHeightScale ?? 1));
   const baseNodeSize = (isSingleRow ? 56 : 46) * scale;
   const nodeW = baseNodeSize * nodeWScale;
   const nodeH = baseNodeSize * nodeHScale;
@@ -891,7 +892,7 @@ export function renderTimeline(
       : { dx: 0, dy: 0 };
 
     nodeParts.push(`
-      <g${hitAttr(interactive, hitId, activeHitId)}>
+      <g${hitAttr(interactive, hitId, activeHitId)}${interactive ? ' data-hit-part="shape"' : ''}>
         ${nodeGraphic}
         ${renderShapeMarkerContent({
           cx: nx + opticalOff.dx + iconOffX,
@@ -906,6 +907,16 @@ export function renderTimeline(
           maxScale: isSingleRow ? 0.78 * scale : 0.66 * scale,
           iconColorOverride: itemPaints.iconColor,
           numberColorOverride: itemPaints.numberColor,
+        })}
+        ${renderNodeResizeHandles({
+          interactive,
+          isActive,
+          cx: nx,
+          cy: ny,
+          halfW: effHalfW,
+          halfH: effHalfH,
+          baseSize: baseNodeSize,
+          pointIndex: i,
         })}
       </g>
     `);
@@ -1156,7 +1167,7 @@ export function renderTimeline(
         <text x="${(badgeX + pillW / 2 + textShiftX).toFixed(1)}" y="${(badgeY + pillH / 2 + numFontSize * 0.35 + textShiftY).toFixed(1)}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${numFontSize.toFixed(1)}" font-weight="700" fill="${pillTxt}">${escapeXml(badgeStr)}</text>
       `;
       badgeMarkup = interactive
-        ? `<g class="svg-badge-drag-handle" data-badge-drag="${i}" data-badge-base-x="${baseBadgeX.toFixed(1)}" data-badge-base-y="${baseBadgeY.toFixed(1)}" data-badge-w="${pillW.toFixed(1)}" data-badge-h="${pillH.toFixed(1)}" data-badge-card-w="${cardW.toFixed(1)}" data-badge-card-h="${cardH.toFixed(1)}">
+        ? `<g class="svg-badge-drag-handle" data-hit-part="badge" data-badge-drag="${i}" data-badge-base-x="${baseBadgeX.toFixed(1)}" data-badge-base-y="${baseBadgeY.toFixed(1)}" data-badge-w="${pillW.toFixed(1)}" data-badge-h="${pillH.toFixed(1)}" data-badge-card-w="${cardW.toFixed(1)}" data-badge-card-h="${cardH.toFixed(1)}">
             <rect class="svg-badge-halo" x="${(badgeX - 3.5).toFixed(1)}" y="${(badgeY - 3.5).toFixed(1)}" width="${(pillW + 7).toFixed(1)}" height="${(pillH + 7).toFixed(1)}" rx="${(Math.min(pillW, pillH) / 2 + 3.5).toFixed(1)}" fill="rgba(47,91,255,0.14)" stroke="#2F5BFF" stroke-width="1.3" stroke-dasharray="3 2" />
             ${badgeInner}
           </g>`
@@ -1210,13 +1221,21 @@ export function renderTimeline(
     `;
 
     const wrappedCard = interactive
-      ? `<g class="svg-text-drag-handle" data-text-drag="${i}" data-text-base-box-x="${baseCardX.toFixed(1)}" data-text-base-box-y="${baseCardY.toFixed(1)}" data-text-box-w="${cardW.toFixed(1)}" data-text-box-h="${cardH.toFixed(1)}">${cardInnerSvg}</g>`
+      ? `<g class="svg-text-drag-handle" data-hit-part="textbox" data-text-drag="${i}" data-text-base-box-x="${baseCardX.toFixed(1)}" data-text-base-box-y="${baseCardY.toFixed(1)}" data-text-box-w="${cardW.toFixed(1)}" data-text-box-h="${cardH.toFixed(1)}">${cardInnerSvg}</g>`
       : cardInnerSvg;
+
+    // Avoid overlapping a corner-dragged number badge when rendering the interactive delete "×" button
+    const badgeNearTopRight =
+      showTextNum &&
+      badgeX + pillW > cardX + cardW - 34 &&
+      badgeY < cardY + 26;
+    const delX = badgeNearTopRight ? cardX + 4 : cardX + cardW - 4;
+    const delY = cardY + 4;
 
     cardParts.push(`
       <g${hitAttr(interactive, hitId, activeHitId)}>
         ${wrappedCard}
-        ${renderDeleteBadge(interactive, isActive, cardX + cardW - 4, cardY + 4, hitId)}
+        ${renderDeleteBadge(interactive, isActive, delX, delY, hitId)}
       </g>
     `);
   });
@@ -1305,14 +1324,34 @@ export function renderRoadmap(
       shouldShowMarkerIn(state.markers, 'icon', 'shape') ||
       shouldShowMarkerIn(state.markers, 'icon', 'text');
 
-    const emblemMarkup = useCustom
-      ? `${renderPlacedCustomShape({
+    const rmNodeWScale = Math.max(0.55, Math.min(2.4, state.markers.nodeWidthScale ?? 1));
+    const rmNodeHScale = Math.max(0.55, Math.min(2.4, state.markers.nodeHeightScale ?? 1));
+    const rmBaseSize = 40;
+    const rmW = rmBaseSize * rmNodeWScale;
+    const rmH = rmBaseSize * rmNodeHScale;
+    const rmPreserve = Math.abs(rmNodeWScale - rmNodeHScale) < 0.01;
+    const rmOpt = useCustom
+      ? getPlacedShapeOpticalOffset({
           shapePreset: state.shapePreset,
           customShape: state.customShape,
-          cx: x + 32,
-          cy: cardY + 32,
-          width: 40,
-          height: 40,
+          width: rmW,
+          height: rmH,
+          preserveAspect: rmPreserve,
+          transform: t,
+        })
+      : { dx: 0, dy: 0 };
+    const rmCx = x + 14 + rmW / 2;
+    const rmCy = cardY + 14 + rmH / 2;
+
+    const emblemMarkup = useCustom
+      ? `<g${interactive ? ' data-hit-part="shape"' : ''}>${renderPlacedCustomShape({
+          shapePreset: state.shapePreset,
+          customShape: state.customShape,
+          cx: rmCx,
+          cy: rmCy,
+          width: rmW,
+          height: rmH,
+          preserveAspect: rmPreserve,
           color,
           fillPrimary: resolved.fill,
           fillSecondary: resolved.foldFill,
@@ -1320,8 +1359,8 @@ export function renderRoadmap(
           objectStyle: state.objectStyle,
           strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
         })}${renderShapeMarkerContent({
-          cx: x + 32,
-          cy: cardY + 32,
+          cx: rmCx + rmOpt.dx + (state.markers.iconOffsetX ?? 0),
+          cy: rmCy + rmOpt.dy + (state.markers.iconOffsetY ?? 0),
           icon: item.icon,
           customIcon: item.customIcon,
           badge: badgeStr,
@@ -1332,36 +1371,49 @@ export function renderRoadmap(
           maxScale: 0.72,
           iconColorOverride: itemPaints.iconColor,
           numberColorOverride: itemPaints.numberColor,
-        })}`
+        })}${renderNodeResizeHandles({
+          interactive,
+          isActive,
+          cx: rmCx,
+          cy: rmCy,
+          halfW: rmW * 0.48,
+          halfH: rmH * 0.48,
+          baseSize: rmBaseSize,
+          pointIndex: i,
+        })}</g>`
       : showCardMarker
-        ? `<circle cx="${(x + 28).toFixed(1)}" cy="${(cardY + 28).toFixed(1)}" r="15" fill="${itemPaints.badgeBg ?? color.tintBg}" />
-           ${renderSvgIcon(item.icon, x + 28, cardY + 28, Math.min(22, state.markers.iconSize * 0.8), itemPaints.iconColor ?? color.foldDark, strokeW, item.customIcon)}`
+        ? `<g${interactive ? ' data-hit-part="shape"' : ''}><circle cx="${(x + 28).toFixed(1)}" cy="${(cardY + 28).toFixed(1)}" r="15" fill="${itemPaints.badgeBg ?? color.tintBg}" />
+           ${renderSvgIcon(item.icon, x + 28, cardY + 28, Math.min(22, state.markers.iconSize * 0.8), itemPaints.iconColor ?? color.foldDark, strokeW, item.customIcon)}</g>`
         : '';
 
     parts.push(`
       <g${hitAttr(interactive, hitId, activeHitId)}>
-        <path d="${chevronPath}" ${objStyle.mainAttrs} fill-opacity="${objStyle.isOutline ? '0' : color.opacity.toFixed(2)}" />
-        ${
-          shouldShowMarkerIn(state.markers, 'number', 'shape') || shouldShowMarkerIn(state.markers, 'number', 'text')
-            ? `<text x="${(x + colW / 2 + (c === 0 ? -4 : 3)).toFixed(1)}" y="${(y + 27).toFixed(1)}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${Math.min(18, Math.max(11, state.markers.numberSize * 0.82)).toFixed(1)}" font-weight="700" fill="${itemPaints.numberColor ?? objStyle.innerContrastColor}">PHASE ${escapeXml(badgeStr)}</text>`
-            : ''
-        }
-        <rect x="${x.toFixed(1)}" y="${cardY.toFixed(1)}" width="${colW.toFixed(1)}" height="${cardH.toFixed(1)}" rx="14" fill="${itemPaints.cardFill}" stroke="${isActive ? '#2F5BFF' : itemPaints.cardStroke}" stroke-width="${isActive ? 2.2 : 1.2}" />
+        <g${interactive ? ' data-hit-part="shape"' : ''}>
+          <path d="${chevronPath}" ${objStyle.mainAttrs} fill-opacity="${objStyle.isOutline ? '0' : color.opacity.toFixed(2)}" />
+          ${
+            shouldShowMarkerIn(state.markers, 'number', 'shape') || shouldShowMarkerIn(state.markers, 'number', 'text')
+              ? `<text${interactive ? ' data-hit-part="badge"' : ''} x="${(x + colW / 2 + (c === 0 ? -4 : 3)).toFixed(1)}" y="${(y + 27).toFixed(1)}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${Math.min(18, Math.max(11, state.markers.numberSize * 0.82)).toFixed(1)}" font-weight="700" fill="${itemPaints.numberColor ?? objStyle.innerContrastColor}">PHASE ${escapeXml(badgeStr)}</text>`
+              : ''
+          }
+        </g>
+        <g${interactive ? ' data-hit-part="textbox"' : ''}>
+          <rect x="${x.toFixed(1)}" y="${cardY.toFixed(1)}" width="${colW.toFixed(1)}" height="${cardH.toFixed(1)}" rx="14" fill="${itemPaints.cardFill}" stroke="${isActive ? '#2F5BFF' : itemPaints.cardStroke}" stroke-width="${isActive ? 2.2 : 1.2}" />
+          ${titleLines
+            .map(
+              (line, idx) =>
+                `<text x="${(x + 16).toFixed(1)}" y="${(cardY + (showCardMarker ? Math.max(68, rmH + 28) : 32) + idx * (titleSize * 1.24)).toFixed(1)}" font-family="${fontStack}" font-size="${titleSize.toFixed(1)}" font-weight="${titleWeight}"${titleStyle} fill="${itemPaints.titleColor}">${escapeXml(line)}</text>`
+            )
+            .join('')}
+          ${descLines
+            .map(
+              (line, idx) =>
+                `<text x="${(x + 16).toFixed(1)}" y="${(cardY + (showCardMarker ? Math.max(74, rmH + 34) : 38) + titleLines.length * (titleSize * 1.24) + idx * (bodySize * typo.lineHeight)).toFixed(1)}" font-family="${fontStack}" font-size="${bodySize.toFixed(1)}"${bodyStyle} fill="${itemPaints.bodyColor}">${escapeXml(line)}</text>`
+            )
+            .join('')}
+          <rect x="${(x + 16).toFixed(1)}" y="${(cardY + cardH - 16).toFixed(1)}" width="${(colW - 32).toFixed(1)}" height="5" rx="2.5" fill="${theme.lineColor}" />
+          <rect x="${(x + 16).toFixed(1)}" y="${(cardY + cardH - 16).toFixed(1)}" width="${(((colW - 32) * (i + 1)) / n).toFixed(1)}" height="5" rx="2.5" fill="${resolved.fill}" fill-opacity="${color.opacity.toFixed(2)}" />
+        </g>
         ${emblemMarkup}
-        ${titleLines
-          .map(
-            (line, idx) =>
-              `<text x="${(x + 16).toFixed(1)}" y="${(cardY + (showCardMarker ? 68 : 32) + idx * (titleSize * 1.24)).toFixed(1)}" font-family="${fontStack}" font-size="${titleSize.toFixed(1)}" font-weight="${titleWeight}"${titleStyle} fill="${itemPaints.titleColor}">${escapeXml(line)}</text>`
-          )
-          .join('')}
-        ${descLines
-          .map(
-            (line, idx) =>
-              `<text x="${(x + 16).toFixed(1)}" y="${(cardY + (showCardMarker ? 74 : 38) + titleLines.length * (titleSize * 1.24) + idx * (bodySize * typo.lineHeight)).toFixed(1)}" font-family="${fontStack}" font-size="${bodySize.toFixed(1)}"${bodyStyle} fill="${itemPaints.bodyColor}">${escapeXml(line)}</text>`
-          )
-          .join('')}
-        <rect x="${(x + 16).toFixed(1)}" y="${(cardY + cardH - 16).toFixed(1)}" width="${(colW - 32).toFixed(1)}" height="5" rx="2.5" fill="${theme.lineColor}" />
-        <rect x="${(x + 16).toFixed(1)}" y="${(cardY + cardH - 16).toFixed(1)}" width="${(((colW - 32) * (i + 1)) / n).toFixed(1)}" height="5" rx="2.5" fill="${resolved.fill}" fill-opacity="${color.opacity.toFixed(2)}" />
         ${renderDeleteBadge(interactive, isActive, x + colW - 4, y + 4, hitId)}
       </g>
     `);
@@ -1450,7 +1502,7 @@ export function renderFunnel(
 
     if (useCustom) {
       stageShapes.push(`
-        <g${hitAttr(interactive, hitId, activeHitId)}>
+        <g${hitAttr(interactive, hitId, activeHitId)}${interactive ? ' data-hit-part="shape"' : ''}>
           ${renderPlacedCustomShape({
             shapePreset: state.shapePreset,
             customShape: state.customShape,
@@ -1473,7 +1525,7 @@ export function renderFunnel(
       const stageRot = t.unitRotate ? ` transform="rotate(${t.unitRotate} ${cx.toFixed(1)} ${midY.toFixed(1)})"` : '';
       const activeOverride = isActive && !objStyle.isOutline && !objStyle.isFilledStroke ? ` stroke="#2F5BFF" stroke-width="2.5"` : '';
       stageShapes.push(`
-        <g${hitAttr(interactive, hitId, activeHitId)}${stageRot}>
+        <g${hitAttr(interactive, hitId, activeHitId)}${interactive ? ' data-hit-part="shape"' : ''}${stageRot}>
           <path d="${poly}" ${objStyle.mainAttrs} fill-opacity="${objStyle.isOutline ? '0' : color.opacity.toFixed(2)}"${activeOverride} />
         </g>
       `);
@@ -1669,14 +1721,34 @@ export function renderSteps(
       const titleLines = wrapText(applyTextCase(item.title, typo.titleTransform), Math.max(10, Math.floor((cardW - 30) / (titleSize * 0.56))), 2);
       const descLines = wrapText(applyTextCase(item.desc, typo.bodyTransform), Math.max(14, Math.floor((cardW - 30) / (bodySize * 0.54))), rows === 1 ? 5 : 3);
 
+      const stNodeWScale = Math.max(0.55, Math.min(2.4, state.markers.nodeWidthScale ?? 1));
+      const stNodeHScale = Math.max(0.55, Math.min(2.4, state.markers.nodeHeightScale ?? 1));
+      const stBaseSize = 48;
+      const stW = stBaseSize * stNodeWScale;
+      const stH = stBaseSize * stNodeHScale;
+      const stPreserve = Math.abs(stNodeWScale - stNodeHScale) < 0.01;
+      const stCx = x + 16 + stW / 2;
+      const stCy = y + 16 + stH / 2;
+      const stOpt = useCustom
+        ? getPlacedShapeOpticalOffset({
+            shapePreset: state.shapePreset,
+            customShape: state.customShape,
+            width: stW,
+            height: stH,
+            preserveAspect: stPreserve,
+            transform: t,
+          })
+        : { dx: 0, dy: 0 };
+
       const badgeShape = useCustom
         ? renderPlacedCustomShape({
             shapePreset: state.shapePreset,
             customShape: state.customShape,
-            cx: x + 38,
-            cy: y + 38,
-            width: 48,
-            height: 48,
+            cx: stCx,
+            cy: stCy,
+            width: stW,
+            height: stH,
+            preserveAspect: stPreserve,
             color,
             fillPrimary: resolved.fill,
             fillSecondary: resolved.foldFill,
@@ -1685,8 +1757,8 @@ export function renderSteps(
             strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
           })
         : objStyle.isOutline
-          ? `<rect x="${(x + 16).toFixed(1)}" y="${(y + 16).toFixed(1)}" width="44" height="44" rx="12" fill="none" stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}" />`
-          : `<rect x="${(x + 16).toFixed(1)}" y="${(y + 16).toFixed(1)}" width="44" height="44" rx="12" fill="${itemPaints.badgeBg ?? resolved.fill}" fill-opacity="${color.opacity.toFixed(2)}"${objStyle.isFilledStroke ? ` stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}"` : ''} />`;
+          ? `<rect x="${(x + 16).toFixed(1)}" y="${(y + 16).toFixed(1)}" width="${(44 * stNodeWScale).toFixed(1)}" height="${(44 * stNodeHScale).toFixed(1)}" rx="12" fill="none" stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}" />`
+          : `<rect x="${(x + 16).toFixed(1)}" y="${(y + 16).toFixed(1)}" width="${(44 * stNodeWScale).toFixed(1)}" height="${(44 * stNodeHScale).toFixed(1)}" rx="12" fill="${itemPaints.badgeBg ?? resolved.fill}" fill-opacity="${color.opacity.toFixed(2)}"${objStyle.isFilledStroke ? ` stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}"` : ''} />`;
 
       const defaultBadgeContrast = objStyle.isOutline
         ? objStyle.innerContrastColor
@@ -1696,39 +1768,53 @@ export function renderSteps(
 
       parts.push(`
         <g${hitAttr(interactive, hitId, activeHitId)}>
-          <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${cardW.toFixed(1)}" height="${cardH.toFixed(1)}" rx="16" fill="${itemPaints.cardFill}" stroke="${isActive ? '#2F5BFF' : itemPaints.cardStroke}" stroke-width="${isActive ? 2.2 : 1.2}" />
-          ${badgeShape}
-          ${renderShapeMarkerContent({
-            cx: x + 38,
-            cy: y + 38,
-            icon: item.icon,
-            customIcon: item.customIcon,
-            badge: badgeStr,
-            markers: state.markers,
-            defaultColor: defaultBadgeContrast,
-            theme,
-            fontFamily: typo.fontFamily,
-            maxScale: 0.78,
-            iconColorOverride: itemPaints.iconColor,
-            numberColorOverride: itemPaints.numberColor,
-          })}
-          ${
-            shouldShowMarkerIn(state.markers, 'number', 'text')
-              ? `<text x="${(x + cardW - 16).toFixed(1)}" y="${(y + 44).toFixed(1)}" text-anchor="end" font-family="'JetBrains Mono', monospace" font-size="${Math.max(14, state.markers.numberSize * 1.15).toFixed(1)}" font-weight="800" fill="${itemPaints.numberColor ?? (theme.isDark ? 'rgba(255,255,255,0.16)' : '#DCE4FA')}">${escapeXml(badgeStr)}</text>`
-              : ''
-          }
-          ${titleLines
-            .map(
-              (line, idx) =>
-                `<text x="${(x + 16).toFixed(1)}" y="${(y + 88 + idx * (titleSize * 1.24)).toFixed(1)}" font-family="${fontStack}" font-size="${titleSize.toFixed(1)}" font-weight="${titleWeight}"${titleStyle} fill="${itemPaints.titleColor}">${escapeXml(line)}</text>`
-            )
-            .join('')}
-          ${descLines
-            .map(
-              (line, idx) =>
-                `<text x="${(x + 16).toFixed(1)}" y="${(y + 94 + titleLines.length * (titleSize * 1.24) + idx * (bodySize * typo.lineHeight)).toFixed(1)}" font-family="${fontStack}" font-size="${bodySize.toFixed(1)}"${bodyStyle} fill="${itemPaints.bodyColor}">${escapeXml(line)}</text>`
-            )
-            .join('')}
+          <g${interactive ? ' data-hit-part="textbox"' : ''}>
+            <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${cardW.toFixed(1)}" height="${cardH.toFixed(1)}" rx="16" fill="${itemPaints.cardFill}" stroke="${isActive ? '#2F5BFF' : itemPaints.cardStroke}" stroke-width="${isActive ? 2.2 : 1.2}" />
+            ${
+              shouldShowMarkerIn(state.markers, 'number', 'text')
+                ? `<text${interactive ? ' data-hit-part="badge"' : ''} x="${(x + cardW - 16).toFixed(1)}" y="${(y + 44).toFixed(1)}" text-anchor="end" font-family="'JetBrains Mono', monospace" font-size="${Math.max(14, state.markers.numberSize * 1.15).toFixed(1)}" font-weight="800" fill="${itemPaints.numberColor ?? (theme.isDark ? 'rgba(255,255,255,0.16)' : '#DCE4FA')}">${escapeXml(badgeStr)}</text>`
+                : ''
+            }
+            ${titleLines
+              .map(
+                (line, idx) =>
+                  `<text x="${(x + 16).toFixed(1)}" y="${(y + Math.max(88, stH + 38) + idx * (titleSize * 1.24)).toFixed(1)}" font-family="${fontStack}" font-size="${titleSize.toFixed(1)}" font-weight="${titleWeight}"${titleStyle} fill="${itemPaints.titleColor}">${escapeXml(line)}</text>`
+              )
+              .join('')}
+            ${descLines
+              .map(
+                (line, idx) =>
+                  `<text x="${(x + 16).toFixed(1)}" y="${(y + Math.max(94, stH + 44) + titleLines.length * (titleSize * 1.24) + idx * (bodySize * typo.lineHeight)).toFixed(1)}" font-family="${fontStack}" font-size="${bodySize.toFixed(1)}"${bodyStyle} fill="${itemPaints.bodyColor}">${escapeXml(line)}</text>`
+              )
+              .join('')}
+          </g>
+          <g${interactive ? ' data-hit-part="shape"' : ''}>
+            ${badgeShape}
+            ${renderShapeMarkerContent({
+              cx: (useCustom ? stCx : x + 16 + 22 * stNodeWScale) + stOpt.dx + (state.markers.iconOffsetX ?? 0),
+              cy: (useCustom ? stCy : y + 16 + 22 * stNodeHScale) + stOpt.dy + (state.markers.iconOffsetY ?? 0),
+              icon: item.icon,
+              customIcon: item.customIcon,
+              badge: badgeStr,
+              markers: state.markers,
+              defaultColor: defaultBadgeContrast,
+              theme,
+              fontFamily: typo.fontFamily,
+              maxScale: 0.78,
+              iconColorOverride: itemPaints.iconColor,
+              numberColorOverride: itemPaints.numberColor,
+            })}
+            ${renderNodeResizeHandles({
+              interactive,
+              isActive,
+              cx: useCustom ? stCx : x + 16 + 22 * stNodeWScale,
+              cy: useCustom ? stCy : y + 16 + 22 * stNodeHScale,
+              halfW: (useCustom ? stW : 44 * stNodeWScale) * 0.48,
+              halfH: (useCustom ? stH : 44 * stNodeHScale) * 0.48,
+              baseSize: stBaseSize,
+              pointIndex: i,
+            })}
+          </g>
           ${renderDeleteBadge(interactive, isActive, x + cardW - 4, y + 4, hitId)}
         </g>
       `);
@@ -1775,14 +1861,32 @@ export function renderSteps(
       const rNode = Math.min(22, rowH * 0.38);
       const showTextIcon = shouldShowMarkerIn(state.markers, 'icon', 'text');
 
+      const vWScale = Math.max(0.55, Math.min(2.4, state.markers.nodeWidthScale ?? 1));
+      const vHScale = Math.max(0.55, Math.min(2.4, state.markers.nodeHeightScale ?? 1));
+      const vBaseSize = rNode * 2.25;
+      const vW = vBaseSize * vWScale;
+      const vH = vBaseSize * vHScale;
+      const vPreserve = Math.abs(vWScale - vHScale) < 0.01;
+      const vOpt = useCustom
+        ? getPlacedShapeOpticalOffset({
+            shapePreset: state.shapePreset,
+            customShape: state.customShape,
+            width: vW,
+            height: vH,
+            preserveAspect: vPreserve,
+            transform: t,
+          })
+        : { dx: 0, dy: 0 };
+
       const nodeShape = useCustom
         ? renderPlacedCustomShape({
             shapePreset: state.shapePreset,
             customShape: state.customShape,
             cx: spineX,
             cy: midY,
-            width: rNode * 2.25,
-            height: rNode * 2.25,
+            width: vW,
+            height: vH,
+            preserveAspect: vPreserve,
             color,
             fillPrimary: resolved.fill,
             fillSecondary: resolved.foldFill,
@@ -1791,44 +1895,58 @@ export function renderSteps(
             strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
           })
         : objStyle.isOutline
-          ? `<circle cx="${spineX}" cy="${midY}" r="${rNode.toFixed(1)}" fill="${theme.bgFill ?? '#FFFFFF'}" stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}" />`
-          : `<circle cx="${spineX}" cy="${midY}" r="${rNode.toFixed(1)}" fill="${resolved.fill}" fill-opacity="${color.opacity.toFixed(2)}"${objStyle.isFilledStroke ? ` stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}"` : ''} />`;
+          ? `<ellipse cx="${spineX}" cy="${midY}" rx="${(rNode * vWScale).toFixed(1)}" ry="${(rNode * vHScale).toFixed(1)}" fill="${theme.bgFill ?? '#FFFFFF'}" stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}" />`
+          : `<ellipse cx="${spineX}" cy="${midY}" rx="${(rNode * vWScale).toFixed(1)}" ry="${(rNode * vHScale).toFixed(1)}" fill="${resolved.fill}" fill-opacity="${color.opacity.toFixed(2)}"${objStyle.isFilledStroke ? ` stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}"` : ''} />`;
 
       parts.push(`
         <g${hitAttr(interactive, hitId, activeHitId)}>
           ${
             state.connector.style !== 'none'
-              ? `<line x1="${t.unitFlipH ? cardX + cardW : spineX + 20}" y1="${midY}" x2="${t.unitFlipH ? spineX - 20 : cardX}" y2="${midY}" stroke="${itemPaints.connectorColor}" stroke-width="${Math.max(1.2, state.connector.width)}"${connectorDashAttr(state.connector.style, state.connector.width)} />`
+              ? `<line${interactive ? ' data-hit-part="connector"' : ''} x1="${t.unitFlipH ? cardX + cardW : spineX + 20}" y1="${midY}" x2="${t.unitFlipH ? spineX - 20 : cardX}" y2="${midY}" stroke="${itemPaints.connectorColor}" stroke-width="${Math.max(1.2, state.connector.width)}"${connectorDashAttr(state.connector.style, state.connector.width)} />`
               : ''
           }
-          ${nodeShape}
-          ${renderShapeMarkerContent({
-            cx: spineX,
-            cy: midY,
-            icon: item.icon,
-            customIcon: item.customIcon,
-            badge: badgeStr,
-            markers: state.markers,
-            defaultColor: objStyle.innerContrastColor,
-            theme,
-            fontFamily: typo.fontFamily,
-            maxScale: 0.72,
-            iconColorOverride: itemPaints.iconColor,
-            numberColorOverride: itemPaints.numberColor,
-          })}
-          <rect x="${cardX}" y="${y.toFixed(1)}" width="${cardW.toFixed(1)}" height="${rowH.toFixed(1)}" rx="12" fill="${itemPaints.cardFill}" stroke="${isActive ? '#2F5BFF' : itemPaints.cardStroke}" stroke-width="${isActive ? 2.2 : 1.1}" />
-          ${
-            showTextIcon
-              ? renderSvgIcon(item.icon, cardX + 28, midY, Math.min(24, state.markers.iconSize * 0.86), itemPaints.iconColor ?? color.base, strokeW, item.customIcon)
-              : ''
-          }
-          <text x="${(cardX + (showTextIcon ? 52 : 20)).toFixed(1)}" y="${(y + (descLines.length > 0 ? rowH * 0.42 : rowH * 0.56)).toFixed(1)}" font-family="${fontStack}" font-size="${titleSize.toFixed(1)}" font-weight="${titleWeight}"${titleStyle} fill="${itemPaints.titleColor}">${escapeXml(applyTextCase(item.title, typo.titleTransform))}</text>
-          ${descLines
-            .map(
-              (line, idx) =>
-                `<text x="${(cardX + (showTextIcon ? 52 : 20)).toFixed(1)}" y="${(y + rowH * 0.42 + 19 + idx * (bodySize * typo.lineHeight * 0.94)).toFixed(1)}" font-family="${fontStack}" font-size="${bodySize.toFixed(1)}"${bodyStyle} fill="${itemPaints.bodyColor}">${escapeXml(line)}</text>`
-            )
-            .join('')}
+          <g${interactive ? ' data-hit-part="shape"' : ''}>
+            ${nodeShape}
+            ${renderShapeMarkerContent({
+              cx: spineX + vOpt.dx + (state.markers.iconOffsetX ?? 0),
+              cy: midY + vOpt.dy + (state.markers.iconOffsetY ?? 0),
+              icon: item.icon,
+              customIcon: item.customIcon,
+              badge: badgeStr,
+              markers: state.markers,
+              defaultColor: objStyle.innerContrastColor,
+              theme,
+              fontFamily: typo.fontFamily,
+              maxScale: 0.72,
+              iconColorOverride: itemPaints.iconColor,
+              numberColorOverride: itemPaints.numberColor,
+            })}
+            ${renderNodeResizeHandles({
+              interactive,
+              isActive,
+              cx: spineX,
+              cy: midY,
+              halfW: (useCustom ? vW * 0.48 : rNode * vWScale),
+              halfH: (useCustom ? vH * 0.48 : rNode * vHScale),
+              baseSize: vBaseSize,
+              pointIndex: i,
+            })}
+          </g>
+          <g${interactive ? ' data-hit-part="textbox"' : ''}>
+            <rect x="${cardX}" y="${y.toFixed(1)}" width="${cardW.toFixed(1)}" height="${rowH.toFixed(1)}" rx="12" fill="${itemPaints.cardFill}" stroke="${isActive ? '#2F5BFF' : itemPaints.cardStroke}" stroke-width="${isActive ? 2.2 : 1.1}" />
+            ${
+              showTextIcon
+                ? renderSvgIcon(item.icon, cardX + 28, midY, Math.min(24, state.markers.iconSize * 0.86), itemPaints.iconColor ?? color.base, strokeW, item.customIcon)
+                : ''
+            }
+            <text x="${(cardX + (showTextIcon ? 52 : 20)).toFixed(1)}" y="${(y + (descLines.length > 0 ? rowH * 0.42 : rowH * 0.56)).toFixed(1)}" font-family="${fontStack}" font-size="${titleSize.toFixed(1)}" font-weight="${titleWeight}"${titleStyle} fill="${itemPaints.titleColor}">${escapeXml(applyTextCase(item.title, typo.titleTransform))}</text>
+            ${descLines
+              .map(
+                (line, idx) =>
+                  `<text x="${(cardX + (showTextIcon ? 52 : 20)).toFixed(1)}" y="${(y + rowH * 0.42 + 19 + idx * (bodySize * typo.lineHeight * 0.94)).toFixed(1)}" font-family="${fontStack}" font-size="${bodySize.toFixed(1)}"${bodyStyle} fill="${itemPaints.bodyColor}">${escapeXml(line)}</text>`
+              )
+              .join('')}
+          </g>
           ${renderDeleteBadge(interactive, isActive, cardX + cardW - 4, y + 4, hitId)}
         </g>
       `);
@@ -1870,14 +1988,34 @@ export function renderSteps(
       const badgeStr = item.badge || String(i + 1).padStart(2, '0');
       const descLines = wrapText(applyTextCase(item.desc, typo.bodyTransform), Math.floor((cardW - 92) / (bodySize * 0.55)), cardH >= 88 ? 2 : 1);
 
+      const lWScale = Math.max(0.55, Math.min(2.4, state.markers.nodeWidthScale ?? 1));
+      const lHScale = Math.max(0.55, Math.min(2.4, state.markers.nodeHeightScale ?? 1));
+      const lBaseSize = 54;
+      const lW = lBaseSize * lWScale;
+      const lH = lBaseSize * lHScale;
+      const lPreserve = Math.abs(lWScale - lHScale) < 0.01;
+      const lCx = x + 14 + lW / 2;
+      const lCy = y + cardH / 2;
+      const lOpt = useCustom
+        ? getPlacedShapeOpticalOffset({
+            shapePreset: state.shapePreset,
+            customShape: state.customShape,
+            width: lW,
+            height: lH,
+            preserveAspect: lPreserve,
+            transform: t,
+          })
+        : { dx: 0, dy: 0 };
+
       const badgeTile = useCustom
         ? renderPlacedCustomShape({
             shapePreset: state.shapePreset,
             customShape: state.customShape,
-            cx: x + 40,
-            cy: y + cardH / 2,
-            width: 54,
-            height: 54,
+            cx: lCx,
+            cy: lCy,
+            width: lW,
+            height: lH,
+            preserveAspect: lPreserve,
             color,
             fillPrimary: resolved.fill,
             fillSecondary: resolved.foldFill,
@@ -1886,8 +2024,8 @@ export function renderSteps(
             strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
           })
         : objStyle.isOutline
-          ? `<rect x="${(x + 14).toFixed(1)}" y="${(y + 14).toFixed(1)}" width="52" height="${(cardH - 28).toFixed(1)}" rx="10" fill="none" stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}" />`
-          : `<rect x="${(x + 14).toFixed(1)}" y="${(y + 14).toFixed(1)}" width="52" height="${(cardH - 28).toFixed(1)}" rx="10" fill="${itemPaints.badgeBg ?? resolved.fill}" fill-opacity="${color.opacity.toFixed(2)}"${objStyle.isFilledStroke ? ` stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}"` : ''} />`;
+          ? `<rect x="${(x + 14).toFixed(1)}" y="${(y + 14).toFixed(1)}" width="${(52 * lWScale).toFixed(1)}" height="${(cardH - 28).toFixed(1)}" rx="10" fill="none" stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}" />`
+          : `<rect x="${(x + 14).toFixed(1)}" y="${(y + 14).toFixed(1)}" width="${(52 * lWScale).toFixed(1)}" height="${(cardH - 28).toFixed(1)}" rx="10" fill="${itemPaints.badgeBg ?? resolved.fill}" fill-opacity="${color.opacity.toFixed(2)}"${objStyle.isFilledStroke ? ` stroke="${objStyle.strokePaint}" stroke-width="${objStyle.strokeWidth.toFixed(1)}"` : ''} />`;
 
       const defaultTileContrast = objStyle.isOutline
         ? objStyle.innerContrastColor
@@ -1895,31 +2033,47 @@ export function renderSteps(
           ? getContrastText(itemPaints.badgeBgPrimaryHex)
           : color.textOnBase;
 
+      const textStartX = x + Math.max(82, (useCustom ? lW : 52 * lWScale) + 28);
+
       parts.push(`
         <g${hitAttr(interactive, hitId, activeHitId)}>
-          <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${cardW.toFixed(1)}" height="${cardH.toFixed(1)}" rx="14" fill="${itemPaints.cardFill}" stroke="${isActive ? '#2F5BFF' : itemPaints.cardStroke}" stroke-width="${isActive ? 2.2 : 1.1}" />
-          ${badgeTile}
-          ${renderShapeMarkerContent({
-            cx: x + 40,
-            cy: y + cardH / 2,
-            icon: item.icon,
-            customIcon: item.customIcon,
-            badge: badgeStr,
-            markers: state.markers,
-            defaultColor: defaultTileContrast,
-            theme,
-            fontFamily: typo.fontFamily,
-            maxScale: 0.8,
-            iconColorOverride: itemPaints.iconColor,
-            numberColorOverride: itemPaints.numberColor,
-          })}
-          <text x="${(x + 82).toFixed(1)}" y="${(y + cardH * 0.4).toFixed(1)}" font-family="${fontStack}" font-size="${titleSize.toFixed(1)}" font-weight="${titleWeight}"${titleStyle} fill="${itemPaints.titleColor}">${escapeXml(applyTextCase(item.title, typo.titleTransform))}</text>
-          ${descLines
-            .map(
-              (line, idx) =>
-                `<text x="${(x + 82).toFixed(1)}" y="${(y + cardH * 0.4 + 20 + idx * (bodySize * typo.lineHeight * 0.94)).toFixed(1)}" font-family="${fontStack}" font-size="${bodySize.toFixed(1)}"${bodyStyle} fill="${itemPaints.bodyColor}">${escapeXml(line)}</text>`
-            )
-            .join('')}
+          <g${interactive ? ' data-hit-part="textbox"' : ''}>
+            <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${cardW.toFixed(1)}" height="${cardH.toFixed(1)}" rx="14" fill="${itemPaints.cardFill}" stroke="${isActive ? '#2F5BFF' : itemPaints.cardStroke}" stroke-width="${isActive ? 2.2 : 1.1}" />
+            <text x="${textStartX.toFixed(1)}" y="${(y + cardH * 0.4).toFixed(1)}" font-family="${fontStack}" font-size="${titleSize.toFixed(1)}" font-weight="${titleWeight}"${titleStyle} fill="${itemPaints.titleColor}">${escapeXml(applyTextCase(item.title, typo.titleTransform))}</text>
+            ${descLines
+              .map(
+                (line, idx) =>
+                  `<text x="${textStartX.toFixed(1)}" y="${(y + cardH * 0.4 + 20 + idx * (bodySize * typo.lineHeight * 0.94)).toFixed(1)}" font-family="${fontStack}" font-size="${bodySize.toFixed(1)}"${bodyStyle} fill="${itemPaints.bodyColor}">${escapeXml(line)}</text>`
+              )
+              .join('')}
+          </g>
+          <g${interactive ? ' data-hit-part="shape"' : ''}>
+            ${badgeTile}
+            ${renderShapeMarkerContent({
+              cx: (useCustom ? lCx : x + 14 + 26 * lWScale) + lOpt.dx + (state.markers.iconOffsetX ?? 0),
+              cy: lCy + lOpt.dy + (state.markers.iconOffsetY ?? 0),
+              icon: item.icon,
+              customIcon: item.customIcon,
+              badge: badgeStr,
+              markers: state.markers,
+              defaultColor: defaultTileContrast,
+              theme,
+              fontFamily: typo.fontFamily,
+              maxScale: 0.8,
+              iconColorOverride: itemPaints.iconColor,
+              numberColorOverride: itemPaints.numberColor,
+            })}
+            ${renderNodeResizeHandles({
+              interactive,
+              isActive,
+              cx: useCustom ? lCx : x + 14 + 26 * lWScale,
+              cy: lCy,
+              halfW: (useCustom ? lW : 52 * lWScale) * 0.48,
+              halfH: (useCustom ? lH : cardH - 28) * 0.48,
+              baseSize: lBaseSize,
+              pointIndex: i,
+            })}
+          </g>
           ${renderDeleteBadge(interactive, isActive, x + cardW - 4, y + 4, hitId)}
         </g>
       `);
@@ -2180,17 +2334,31 @@ export function renderBento(
 
     parts.push(`
       <g${hitAttr(interactive, hitId, activeHitId)}>
-        <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="18" fill="${cardFill}" fill-opacity="${isHero && !isHeroOutline ? color.opacity.toFixed(2) : '1'}" stroke="${cardStroke}" stroke-width="${cardStrokeW.toFixed(1)}" />
-        ${cornerArt}
+        <g${interactive ? ' data-hit-part="textbox"' : ''}>
+          <rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="18" fill="${cardFill}" fill-opacity="${isHero && !isHeroOutline ? color.opacity.toFixed(2) : '1'}" stroke="${cardStroke}" stroke-width="${cardStrokeW.toFixed(1)}" />
+          ${titleLines
+            .map(
+              (line, idx) =>
+                `<text x="${(x + pad).toFixed(1)}" y="${(y + pad + (isHero ? 62 : 52) + idx * (titleSize * 1.22)).toFixed(1)}" font-family="${fontStack}" font-size="${titleSize.toFixed(1)}" font-weight="${titleWeight}"${titleStyle} fill="${titleCol}">${escapeXml(line)}</text>`
+            )
+            .join('')}
+          ${descLines
+            .map(
+              (line, idx) =>
+                `<text x="${(x + pad).toFixed(1)}" y="${(y + pad + (isHero ? 68 : 58) + titleLines.length * (titleSize * 1.22) + idx * (descSize * typo.lineHeight)).toFixed(1)}" font-family="${fontStack}" font-size="${descSize.toFixed(1)}"${bodyStyle} fill="${descCol}">${escapeXml(line)}</text>`
+            )
+            .join('')}
+        </g>
+        <g${interactive ? ' data-hit-part="shape"' : ''}>${cornerArt}</g>
         ${
           showNum
-            ? `<rect x="${(x + pad).toFixed(1)}" y="${(y + pad).toFixed(1)}" width="42" height="24" rx="12" fill="${pillBg}" />
-               <text x="${(x + pad + 21).toFixed(1)}" y="${(y + pad + 16).toFixed(1)}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${Math.min(15, state.markers.numberSize * 0.72).toFixed(1)}" font-weight="700" fill="${pillTxt}">${escapeXml(badgeStr)}</text>`
+            ? `<g${interactive ? ' data-hit-part="badge"' : ''}><rect x="${(x + pad).toFixed(1)}" y="${(y + pad).toFixed(1)}" width="42" height="24" rx="12" fill="${pillBg}" />
+               <text x="${(x + pad + 21).toFixed(1)}" y="${(y + pad + 16).toFixed(1)}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${Math.min(15, state.markers.numberSize * 0.72).toFixed(1)}" font-weight="700" fill="${pillTxt}">${escapeXml(badgeStr)}</text></g>`
             : ''
         }
         ${
           showIcon && !useCustom
-            ? renderSvgIcon(
+            ? `<g${interactive ? ' data-hit-part="shape"' : ''}>${renderSvgIcon(
                 item.icon,
                 x + w - pad - 14,
                 y + pad + 12,
@@ -2198,21 +2366,9 @@ export function renderBento(
                 itemPaints.iconColor ?? (isHero && !isHeroOutline ? color.textOnBase : color.base),
                 strokeW,
                 item.customIcon
-              )
+              )}</g>`
             : ''
         }
-        ${titleLines
-          .map(
-            (line, idx) =>
-              `<text x="${(x + pad).toFixed(1)}" y="${(y + pad + (isHero ? 62 : 52) + idx * (titleSize * 1.22)).toFixed(1)}" font-family="${fontStack}" font-size="${titleSize.toFixed(1)}" font-weight="${titleWeight}"${titleStyle} fill="${titleCol}">${escapeXml(line)}</text>`
-          )
-          .join('')}
-        ${descLines
-          .map(
-            (line, idx) =>
-              `<text x="${(x + pad).toFixed(1)}" y="${(y + pad + (isHero ? 68 : 58) + titleLines.length * (titleSize * 1.22) + idx * (descSize * typo.lineHeight)).toFixed(1)}" font-family="${fontStack}" font-size="${descSize.toFixed(1)}"${bodyStyle} fill="${descCol}">${escapeXml(line)}</text>`
-          )
-          .join('')}
         ${renderDeleteBadge(interactive, isActive, x + w - 4, y + 4, hitId)}
       </g>
     `);

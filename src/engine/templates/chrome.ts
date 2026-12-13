@@ -96,6 +96,55 @@ export function renderDeleteBadge(
 }
 
 /**
+ * Interactive-only Figma/Canva-style horizontal & vertical stretch handles on the selected shape node.
+ * Lets users directly drag Left/Right or Top/Bottom to stretch Chevron or any vertical/horizontal shape
+ * into 1:1 or custom proportions. Omitted completely when interactive=false.
+ */
+export function renderNodeResizeHandles(opts: {
+  interactive: boolean;
+  isActive: boolean;
+  cx: number;
+  cy: number;
+  halfW: number;
+  halfH: number;
+  baseSize: number;
+  pointIndex: number;
+}): string {
+  const { interactive, isActive, cx, cy, halfW, halfH, baseSize, pointIndex } = opts;
+  if (!interactive || !isActive) return '';
+  const pad = 6;
+  const rx = halfW + pad;
+  const ry = halfH + pad;
+  const leftX = cx - rx;
+  const rightX = cx + rx;
+  const topY = cy - ry;
+  const botY = cy + ry;
+  const commonAttrs = `data-node-base-size="${baseSize.toFixed(2)}" data-node-cx="${cx.toFixed(1)}" data-node-cy="${cy.toFixed(1)}" data-hit="point-${pointIndex}" data-hit-part="shape"`;
+
+  return `
+    <g class="svg-node-resize-frame" pointer-events="none">
+      <rect x="${leftX.toFixed(1)}" y="${topY.toFixed(1)}" width="${(rx * 2).toFixed(1)}" height="${(ry * 2).toFixed(1)}" rx="8" fill="none" stroke="#2F5BFF" stroke-width="1.4" stroke-dasharray="4 3" />
+    </g>
+    <g class="svg-resize-handle-x" data-node-resize="left" ${commonAttrs}>
+      <rect x="${(leftX - 3.5).toFixed(1)}" y="${(cy - 9).toFixed(1)}" width="7" height="18" rx="3.5" fill="#FFFFFF" stroke="#2F5BFF" stroke-width="2" />
+      <rect x="${(leftX - 11).toFixed(1)}" y="${(cy - 15).toFixed(1)}" width="22" height="30" fill="transparent" />
+    </g>
+    <g class="svg-resize-handle-x" data-node-resize="right" ${commonAttrs}>
+      <rect x="${(rightX - 3.5).toFixed(1)}" y="${(cy - 9).toFixed(1)}" width="7" height="18" rx="3.5" fill="#FFFFFF" stroke="#2F5BFF" stroke-width="2" />
+      <rect x="${(rightX - 11).toFixed(1)}" y="${(cy - 15).toFixed(1)}" width="22" height="30" fill="transparent" />
+    </g>
+    <g class="svg-resize-handle-y" data-node-resize="top" ${commonAttrs}>
+      <rect x="${(cx - 9).toFixed(1)}" y="${(topY - 3.5).toFixed(1)}" width="18" height="7" rx="3.5" fill="#FFFFFF" stroke="#2F5BFF" stroke-width="2" />
+      <rect x="${(cx - 15).toFixed(1)}" y="${(topY - 11).toFixed(1)}" width="30" height="22" fill="transparent" />
+    </g>
+    <g class="svg-resize-handle-y" data-node-resize="bottom" ${commonAttrs}>
+      <rect x="${(cx - 9).toFixed(1)}" y="${(botY - 3.5).toFixed(1)}" width="18" height="7" rx="3.5" fill="#FFFFFF" stroke="#2F5BFF" stroke-width="2" />
+      <rect x="${(cx - 15).toFixed(1)}" y="${(botY - 11).toFixed(1)}" width="30" height="22" fill="transparent" />
+    </g>
+  `;
+}
+
+/**
  * Fully decoupled marker visibility check: Icons and Numbers toggle & place independently!
  */
 export function shouldShowMarkerIn(
@@ -314,13 +363,13 @@ export function renderConnectorPath(opts: {
       connector.dotStyle === 'none'
         ? `<circle class="svg-anchor-halo" cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="4.5" fill="#2F5BFF" fill-opacity="0.7" stroke="#FFFFFF" stroke-width="1.5" />`
         : '';
-    return `${lineMarkup}
-      <g class="svg-anchor-handle${isDragging ? ' is-dragging' : ''}" data-anchor-drag="${pointIndex}" data-anchor-base-x="${baseAnchorX.toFixed(1)}" data-anchor-base-y="${baseAnchorY.toFixed(1)}" data-anchor-matrix="${matrixAttr}">
+    return `<g data-hit="point-${pointIndex}" data-hit-part="connector">${lineMarkup}
+      <g class="svg-anchor-handle${isDragging ? ' is-dragging' : ''}" data-hit="point-${pointIndex}" data-hit-part="connector" data-anchor-drag="${pointIndex}" data-anchor-base-x="${baseAnchorX.toFixed(1)}" data-anchor-base-y="${baseAnchorY.toFixed(1)}" data-anchor-matrix="${matrixAttr}">
         <circle class="svg-anchor-halo" cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="${haloR}" fill="rgba(47,91,255,0.16)" stroke="#2F5BFF" stroke-width="1.4" stroke-dasharray="3 2" />
         ${dotMarkup}
         ${ghostHandle}
         <circle cx="${x1.toFixed(1)}" cy="${y1.toFixed(1)}" r="15" fill="transparent" />
-      </g>`;
+      </g></g>`;
   }
 
   return `${lineMarkup}${dotMarkup}`;
@@ -797,8 +846,10 @@ export function renderEditorialCallout(
     const textShiftY = badgeBox?.shape === 'shield' ? -pillH * 0.06 : 0;
     const textShiftX = badgeBox?.shape === 'ribbon' ? pillW * 0.03 : 0;
     topMarkersSvg += `
-      ${badgeBgSvg}
-      <text x="${(px + pillW / 2 + textShiftX).toFixed(1)}" y="${(py + pillH / 2 + numFontSize * 0.35 + textShiftY).toFixed(1)}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${numFontSize.toFixed(1)}" font-weight="700" fill="${pillTextFill}">${escapeXml(badgeStr)}</text>
+      <g${interactive ? ' data-hit-part="badge"' : ''}>
+        ${badgeBgSvg}
+        <text x="${(px + pillW / 2 + textShiftX).toFixed(1)}" y="${(py + pillH / 2 + numFontSize * 0.35 + textShiftY).toFixed(1)}" text-anchor="middle" font-family="'JetBrains Mono', monospace" font-size="${numFontSize.toFixed(1)}" font-weight="700" fill="${pillTextFill}">${escapeXml(badgeStr)}</text>
+      </g>
     `;
     cursorX = isLeft ? px - 6 : px + pillW + 6;
   }
@@ -874,7 +925,7 @@ export function renderEditorialCallout(
   const baseBoxTop = boxTop - (textOffset?.dy ?? 0);
 
   const wrappedTextBox = interactive
-    ? `<g class="svg-text-drag-handle" data-text-drag="${index}" data-text-base-box-x="${baseBoxX.toFixed(1)}" data-text-base-box-y="${baseBoxTop.toFixed(1)}" data-text-box-w="${boxW.toFixed(1)}" data-text-box-h="${boxH.toFixed(1)}">${textBodySvg}</g>`
+    ? `<g class="svg-text-drag-handle" data-hit-part="textbox" data-text-drag="${index}" data-text-base-box-x="${baseBoxX.toFixed(1)}" data-text-base-box-y="${baseBoxTop.toFixed(1)}" data-text-box-w="${boxW.toFixed(1)}" data-text-box-h="${boxH.toFixed(1)}">${textBodySvg}</g>`
     : textBodySvg;
 
   return `

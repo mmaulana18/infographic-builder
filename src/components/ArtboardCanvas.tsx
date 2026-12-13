@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import {
   ActiveFocusTarget,
+  FocusPart,
   InfographicState,
   ObjectTransform,
 } from '../types/infographic';
@@ -43,17 +44,17 @@ function focusTargetToHitId(target: ActiveFocusTarget): string | null {
   return null;
 }
 
-function parseHitId(hitId: string): ActiveFocusTarget {
+function parseHitId(hitId: string, part?: FocusPart): ActiveFocusTarget {
   if (hitId === 'header') return { type: 'header' };
   if (hitId === 'badge') return { type: 'badge' };
   if (hitId === 'footer') return { type: 'footer' };
   if (hitId.startsWith('point-')) {
     const idx = Number(hitId.slice(6));
-    if (Number.isInteger(idx)) return { type: 'point', index: idx };
+    if (Number.isInteger(idx)) return { type: 'point', index: idx, part };
   }
   if (hitId.startsWith('series-')) {
     const idx = Number(hitId.slice(7));
-    if (Number.isInteger(idx)) return { type: 'series', index: idx };
+    if (Number.isInteger(idx)) return { type: 'series', index: idx, part };
   }
   if (hitId === 'versus-header-left') return { type: 'versus-header', side: 'left' };
   if (hitId === 'versus-header-right') return { type: 'versus-header', side: 'right' };
@@ -77,7 +78,7 @@ export function ArtboardCanvas({
   const [fitScale, setFitScale] = useState(0.75);
   const [manualZoom, setManualZoom] = useState<number | null>(null);
 
-  // Live 60fps anchor, badge, & independent text-box drag state (committed as a single Undo step on pointer up)
+  // Live 60fps anchor, badge, node-resize, & independent text-box drag state (committed as a single Undo step on pointer up)
   const [liveDrag, setLiveDrag] = useState<
     | {
         kind: 'anchor-sync';
@@ -111,13 +112,24 @@ export function ArtboardCanvas({
         axisLock: 'x' | 'y' | null;
         guidePos?: number;
       }
+    | {
+        kind: 'node-resize';
+        pointIndex: number;
+        edge: 'left' | 'right' | 'top' | 'bottom';
+        wScale: number;
+        hScale: number;
+        axisLock: 'x' | 'y' | null;
+        guidePos?: number;
+      }
     | null
   >(null);
   const dragRef = useRef<{
-    kind: 'anchor-sync' | 'anchor-single' | 'badge-sync' | 'text';
+    kind: 'anchor-sync' | 'anchor-single' | 'badge-sync' | 'text' | 'node-resize';
     pointerId: number;
     captured: boolean;
     pointIndex: number;
+    edge?: 'left' | 'right' | 'top' | 'bottom';
+    baseSize?: number;
     baseX: number;
     baseY: number;
     boxW?: number;
@@ -129,13 +141,17 @@ export function ArtboardCanvas({
     startClientY: number;
     lastClientX: number;
     lastClientY: number;
-    startA: number; // startDu (anchor-sync / badge-sync) or startDx (anchor-single / text)
-    startB: number; // startDv (anchor-sync / badge-sync) or startDy (anchor-single / text)
+    startA: number; // startDu, startDx, or startWScale
+    startB: number; // startDv, startDy, or startHScale
     currentA: number;
     currentB: number;
     hasMoved: boolean;
   } | null>(null);
   const suppressNextClickRef = useRef(false);
+  const fitScaleRef = useRef(fitScale);
+  fitScaleRef.current = fitScale;
+  const manualZoomRef = useRef(manualZoom);
+  manualZoomRef.current = manualZoom;
 
   const dims = ASPECT_RATIOS[state.aspectRatio] ?? ASPECT_RATIOS['4:3'];
   const meta = getTemplateMeta(state.template);
@@ -297,6 +313,16 @@ export function ArtboardCanvas({
         },
       };
     }
+    if (liveDrag.kind === 'node-resize') {
+      return {
+        ...state,
+        markers: {
+          ...state.markers,
+          nodeWidthScale: liveDrag.wScale,
+          nodeHeightScale: liveDrag.hScale,
+        },
+      };
+    }
     return {
       ...state,
       points: state.points.map((pt, idx) =>
@@ -333,6 +359,91 @@ export function ArtboardCanvas({
     return () => ro.disconnect();
   }, [dims.width, dims.height]);
 
+  // Pro Canvas Zoom Gestures: trackpad pinch (Ctrl/Meta + Wheel), touch two-finger pinch, and Cmd/Ctrl + =/-/0/1
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+
+    const clampZoom = (z: number) => Math.max(0.25, Math.min(3.0, Number(z.toFixed(3))));
+
+    const onWheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      const base = manualZoomRef.current ?? fitScaleRef.current;
+      // Smooth exponential zoom feels identical to Figma/Canva across trackpads & mouse wheels
+      const factor = Math.exp(-e.deltaY * 0.0085);
+      setManualZoom(clampZoom(base * factor));
+    };
+
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1;
+    const getTouchDist = (touches: TouchList) => {
+      const dx = touches[0].clientX - touches[1].clientX;
+      const dy = touches[0].clientY - touches[1].clientY;
+      return Math.hypot(dx, dy);
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 2) {
+        pinchStartDist = getTouchDist(e.touches);
+        pinchStartZoom = manualZoomRef.current ?? fitScaleRef.current;
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 2 && pinchStartDist > 0) {
+        e.preventDefault();
+        const dist = getTouchDist(e.touches);
+        setManualZoom(clampZoom(pinchStartZoom * (dist / pinchStartDist)));
+      }
+    };
+
+    const onTouchEnd = () => {
+      pinchStartDist = 0;
+    };
+
+    el.addEventListener('wheel', onWheel, { passive: false });
+    el.addEventListener('touchstart', onTouchStart, { passive: true });
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    el.addEventListener('touchend', onTouchEnd, { passive: true });
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const target = e.target as HTMLElement | null;
+      const inField =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (inField) return;
+
+      if (e.key === '=' || e.key === '+') {
+        e.preventDefault();
+        setManualZoom((z) => clampZoom((z ?? fitScaleRef.current) + 0.15));
+      } else if (e.key === '-' || e.key === '_') {
+        e.preventDefault();
+        setManualZoom((z) => clampZoom((z ?? fitScaleRef.current) - 0.15));
+      } else if (e.key === '0') {
+        e.preventDefault();
+        setManualZoom(null);
+      } else if (e.key === '1') {
+        e.preventDefault();
+        setManualZoom(1);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+
+    return () => {
+      el.removeEventListener('wheel', onWheel);
+      el.removeEventListener('touchstart', onTouchStart);
+      el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('touchend', onTouchEnd);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
+
   const effectiveScale = manualZoom ?? fitScale;
   const scaledW = Math.round(dims.width * effectiveScale);
   const scaledH = Math.round(dims.height * effectiveScale);
@@ -341,6 +452,51 @@ export function ArtboardCanvas({
     if (e.button !== 0) return;
     const target = e.target as Element | null;
     if (target?.closest?.('[data-delete-hit]')) return;
+
+    // 0. Check direct on-canvas shape stretch/resize handle (Left/Right/Top/Bottom)
+    const resizeEl = target?.closest?.('[data-node-resize]') as Element | null;
+    if (resizeEl) {
+      const edge = resizeEl.getAttribute('data-node-resize') as 'left' | 'right' | 'top' | 'bottom' | null;
+      const baseSize = Number(resizeEl.getAttribute('data-node-base-size'));
+      const hitStr = resizeEl.getAttribute('data-hit') || 'point-0';
+      const pointIndex = hitStr.startsWith('point-') ? Number(hitStr.slice(6)) : 0;
+      if (edge && Number.isFinite(baseSize) && baseSize > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        const startW = state.markers.nodeWidthScale ?? 1;
+        const startH = state.markers.nodeHeightScale ?? 1;
+        dragRef.current = {
+          kind: 'node-resize',
+          pointerId: e.pointerId,
+          captured: true,
+          pointIndex: Number.isInteger(pointIndex) ? pointIndex : 0,
+          edge,
+          baseSize,
+          baseX: 0,
+          baseY: 0,
+          matrix: [1, 0, 0, 1],
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          lastClientX: e.clientX,
+          lastClientY: e.clientY,
+          startA: startW,
+          startB: startH,
+          currentA: startW,
+          currentB: startH,
+          hasMoved: false,
+        };
+        setLiveDrag({
+          kind: 'node-resize',
+          pointIndex: Number.isInteger(pointIndex) ? pointIndex : 0,
+          edge,
+          wScale: startW,
+          hScale: startH,
+          axisLock: null,
+        });
+        return;
+      }
+    }
 
     // 1. Check draggable connector anchor dot first
     const anchorEl = target?.closest?.('[data-anchor-drag]') as Element | null;
@@ -613,6 +769,40 @@ export function ArtboardCanvas({
         axisLock,
         guidePos,
       });
+    } else if (drag.kind === 'node-resize') {
+      const baseSize = Math.max(20, drag.baseSize ?? 56);
+      const edge = drag.edge ?? 'right';
+      let nextW = drag.startA;
+      let nextH = drag.startB;
+
+      // Symmetrical stretch from center: dragging handle outward by dx widens total width by 2*dx
+      if (edge === 'right' || edge === 'left') {
+        const signedDx = edge === 'right' ? deltaWorldX : -deltaWorldX;
+        const deltaScale = (signedDx * 2) / baseSize;
+        nextW = Math.max(0.55, Math.min(2.4, Math.round((drag.startA + deltaScale) * 20) / 20));
+        // Hold Shift to lock 1:1 uniform scaling!
+        if (shiftKey) {
+          nextH = nextW;
+        }
+      } else {
+        const signedDy = edge === 'bottom' ? deltaWorldY : -deltaWorldY;
+        const deltaScale = (signedDy * 2) / baseSize;
+        nextH = Math.max(0.55, Math.min(2.4, Math.round((drag.startB + deltaScale) * 20) / 20));
+        if (shiftKey) {
+          nextW = nextH;
+        }
+      }
+
+      drag.currentA = nextW;
+      drag.currentB = nextH;
+      setLiveDrag({
+        kind: 'node-resize',
+        pointIndex: drag.pointIndex,
+        edge,
+        wScale: nextW,
+        hScale: nextH,
+        axisLock: null,
+      });
     } else {
       const rawDx = drag.startA + deltaWorldX;
       const rawDy = drag.startB + deltaWorldY;
@@ -730,6 +920,17 @@ export function ArtboardCanvas({
             badgeSyncOffset: { du, dv },
           },
         }));
+      } else if (drag.kind === 'node-resize') {
+        const wScale = drag.currentA;
+        const hScale = drag.currentB;
+        onChange((prev) => ({
+          ...prev,
+          markers: {
+            ...prev.markers,
+            nodeWidthScale: wScale,
+            nodeHeightScale: hScale,
+          },
+        }));
       } else {
         const { pointIndex, currentA: dx, currentB: dy } = drag;
         onChange((prev) => ({
@@ -781,6 +982,22 @@ export function ArtboardCanvas({
       return;
     }
 
+    const resizeEl = target?.closest?.('[data-node-resize]') as Element | null;
+    if (resizeEl) {
+      e.preventDefault();
+      e.stopPropagation();
+      onChange((prev) => ({
+        ...prev,
+        markers: {
+          ...prev.markers,
+          nodeWidthScale: 1,
+          nodeHeightScale: 1,
+        },
+      }));
+      onNotify?.('Icon shape proportions reset to 1:1');
+      return;
+    }
+
     const badgeEl = target?.closest?.('[data-badge-drag]') as Element | null;
     if (badgeEl) {
       const existingBadge = state.markers.badgeSyncOffset;
@@ -821,15 +1038,18 @@ export function ArtboardCanvas({
       return;
     }
 
-    // 2. Otherwise select clicked element
-    const targetEl = (e.target as HTMLElement | null)?.closest?.('[data-hit]') as HTMLElement | null;
+    // 2. Otherwise select clicked element & detect exact sub-part for contextual sidebar inspector
+    const rawTarget = e.target as HTMLElement | null;
+    const targetEl = rawTarget?.closest?.('[data-hit]') as HTMLElement | null;
     if (!targetEl) {
       onSelectHit(null);
       return;
     }
+    const partEl = rawTarget?.closest?.('[data-hit-part]') as HTMLElement | null;
+    const rawPart = partEl?.getAttribute('data-hit-part') as FocusPart | null;
     const hitId = targetEl.getAttribute('data-hit');
     if (hitId) {
-      const parsed = parseHitId(hitId);
+      const parsed = parseHitId(hitId, rawPart ?? undefined);
       if (parsed) onSelectHit(parsed);
     }
   };
@@ -1129,16 +1349,20 @@ export function ArtboardCanvas({
                   ? `Anchor ${String(liveDrag.pointIndex + 1).padStart(2, '0')} (Single)`
                   : liveDrag.kind === 'badge-sync'
                     ? 'Synced Number Badges (All Boxes)'
-                    : `Text Box ${String(liveDrag.pointIndex + 1).padStart(2, '0')} (Independent)`}
+                    : liveDrag.kind === 'node-resize'
+                      ? 'Stretch Icon Shape (Hold Shift for 1:1)'
+                      : `Text Box ${String(liveDrag.pointIndex + 1).padStart(2, '0')} (Independent)`}
             </span>
             <span className="font-mono text-[11px] text-white/85 tabular-nums">
-              {liveDrag.kind === 'anchor-sync' || liveDrag.kind === 'badge-sync'
-                ? `X: ${liveDrag.du >= 0 ? `+${liveDrag.du}` : liveDrag.du}px · Y: ${
-                    liveDrag.dv >= 0 ? `+${liveDrag.dv}` : liveDrag.dv
-                  }px`
-                : `X: ${liveDrag.dx >= 0 ? `+${liveDrag.dx}` : liveDrag.dx}px · Y: ${
-                    liveDrag.dy >= 0 ? `+${liveDrag.dy}` : liveDrag.dy
-                  }px`}
+              {liveDrag.kind === 'node-resize'
+                ? `W: ${liveDrag.wScale.toFixed(2)}× · H: ${liveDrag.hScale.toFixed(2)}×`
+                : liveDrag.kind === 'anchor-sync' || liveDrag.kind === 'badge-sync'
+                  ? `X: ${liveDrag.du >= 0 ? `+${liveDrag.du}` : liveDrag.du}px · Y: ${
+                      liveDrag.dv >= 0 ? `+${liveDrag.dv}` : liveDrag.dv
+                    }px`
+                  : `X: ${liveDrag.dx >= 0 ? `+${liveDrag.dx}` : liveDrag.dx}px · Y: ${
+                      liveDrag.dy >= 0 ? `+${liveDrag.dy}` : liveDrag.dy
+                    }px`}
             </span>
             {liveDrag.axisLock && (
               <span className="px-1.5 py-0.5 rounded bg-[#D4F53C] text-[#0B0F14] font-mono text-[10px] font-bold">
@@ -1190,10 +1414,10 @@ export function ArtboardCanvas({
           <button
             type="button"
             onClick={() =>
-              setManualZoom((z) => Math.max(0.25, Number(((z ?? fitScale) - 0.1).toFixed(2))))
+              setManualZoom((z) => Math.max(0.25, Number(((z ?? fitScale) - 0.15).toFixed(2))))
             }
             className="p-1.5 rounded-md text-[#485673] hover:text-[#0B0F14] hover:bg-[#EEF2FF] transition-colors cursor-pointer"
-            title="Zoom out"
+            title="Zoom out (Ctrl/Cmd -)"
           >
             <ZoomOut className="w-3.5 h-3.5" />
           </button>
@@ -1201,17 +1425,17 @@ export function ArtboardCanvas({
             type="button"
             onClick={() => setManualZoom(null)}
             className="px-2 py-1 rounded-md font-mono text-[11.5px] font-semibold tabular-nums text-[#0B1A5C] hover:bg-[#EEF2FF] transition-colors whitespace-nowrap cursor-pointer"
-            title="Fit to screen"
+            title="Fit to screen (Ctrl/Cmd 0 · Pinch or Ctrl+Scroll to zoom)"
           >
             {Math.round(effectiveScale * 100)}%
           </button>
           <button
             type="button"
             onClick={() =>
-              setManualZoom((z) => Math.min(1.8, Number(((z ?? fitScale) + 0.1).toFixed(2))))
+              setManualZoom((z) => Math.min(3.0, Number(((z ?? fitScale) + 0.15).toFixed(2))))
             }
             className="p-1.5 rounded-md text-[#485673] hover:text-[#0B0F14] hover:bg-[#EEF2FF] transition-colors cursor-pointer"
-            title="Zoom in"
+            title="Zoom in (Ctrl/Cmd +)"
           >
             <ZoomIn className="w-3.5 h-3.5" />
           </button>
@@ -1219,7 +1443,7 @@ export function ArtboardCanvas({
             type="button"
             onClick={() => setManualZoom(null)}
             className="p-1.5 rounded-md text-[#485673] hover:text-[#0B0F14] hover:bg-[#EEF2FF] transition-colors cursor-pointer"
-            title="Fit canvas"
+            title="Fit canvas (Ctrl/Cmd 0 · Ctrl/Cmd 1 for 100%)"
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </button>

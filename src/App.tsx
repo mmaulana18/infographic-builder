@@ -26,21 +26,35 @@ import {
 import { EXTRA_POINT_DEFAULTS, getTemplateMeta, INITIAL_STATE } from './data/presets';
 import {
   copySvgToClipboard,
+  downloadMultiSlidePdfFile,
   downloadPngFile,
   downloadProjectJson,
   downloadSvgFile,
   downloadVectorPdfFile,
-  parseProjectJson,
+  parseProjectDeckJson,
 } from './engine/exporter';
 import { loadGoogleFont } from './engine/googleFonts';
 import { normalizePaintSpec } from './engine/colorEngine';
 import { TemplatePanel } from './components/TemplatePanel';
 import { ContentPanel } from './components/ContentPanel';
 import { ColorPanel } from './components/ColorPanel';
+import { ContextualInspector } from './components/ContextualInspector';
 import { ArtboardCanvas } from './components/ArtboardCanvas';
+import { SlideStrip } from './components/SlideStrip';
 import { AiExtractModal } from './components/AiExtractModal';
 
 type SidebarTab = 'template' | 'content' | 'color';
+
+interface SlideEntry {
+  id: string;
+  stack: InfographicState[];
+  index: number;
+}
+
+interface DeckState {
+  slides: SlideEntry[];
+  activeSlideIndex: number;
+}
 
 const STORAGE_KEY = 'parametric_infographic_studio_v4';
 const MAX_HISTORY = 40;
@@ -154,53 +168,85 @@ function hydrateState(raw: Partial<InfographicState>): InfographicState {
 
 const ANCHOR_CLEANUP_KEY = 'parametric_anchor_reset_v1';
 
-function loadInitialState(): InfographicState {
+function sanitizeHydratedSlide(raw: Partial<InfographicState>): InfographicState {
+  const hydrated = hydrateState(raw);
+  const needsOneTimeAnchorReset = !localStorage.getItem(ANCHOR_CLEANUP_KEY);
+  if (needsOneTimeAnchorReset) {
+    localStorage.setItem(ANCHOR_CLEANUP_KEY, '1');
+    return {
+      ...hydrated,
+      connector: {
+        ...hydrated.connector,
+        anchorSync: true,
+        syncAnchorOffset: { du: 0, dv: 0 },
+      },
+      points: hydrated.points.map((pt) =>
+        pt.anchorOffset ? { ...pt, anchorOffset: undefined } : pt
+      ),
+    };
+  }
+  if (hydrated.connector.anchorSync !== false) {
+    return {
+      ...hydrated,
+      points: hydrated.points.map((pt) =>
+        pt.anchorOffset ? { ...pt, anchorOffset: undefined } : pt
+      ),
+    };
+  }
+  return hydrated;
+}
+
+function makeSlideEntry(initial: InfographicState, suffix = 1): SlideEntry {
+  return {
+    id: `slide-${Date.now()}-${suffix}-${Math.random().toString(36).slice(2, 6)}`,
+    stack: [initial],
+    index: 0,
+  };
+}
+
+function loadInitialDeck(): DeckState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return INITIAL_STATE;
+    if (!raw) {
+      return { slides: [makeSlideEntry(INITIAL_STATE, 1)], activeSlideIndex: 0 };
+    }
     const parsed = JSON.parse(raw);
+    // V2 Multi-slide deck format
+    if (parsed && Array.isArray(parsed.slides) && parsed.slides.length > 0) {
+      const hydratedSlides = parsed.slides
+        .filter((s: unknown) => s && typeof s === 'object' && Array.isArray((s as InfographicState).points))
+        .map((s: Partial<InfographicState>, idx: number) =>
+          makeSlideEntry(sanitizeHydratedSlide(s), idx + 1)
+        );
+      if (hydratedSlides.length > 0) {
+        const safeIdx =
+          typeof parsed.activeSlideIndex === 'number'
+            ? Math.max(0, Math.min(hydratedSlides.length - 1, Math.floor(parsed.activeSlideIndex)))
+            : 0;
+        return { slides: hydratedSlides, activeSlideIndex: safeIdx };
+      }
+    }
+    // Legacy V1 single-slide format
     if (parsed && Array.isArray(parsed.points) && parsed.colors) {
-      const hydrated = hydrateState(parsed);
-      const needsOneTimeAnchorReset = !localStorage.getItem(ANCHOR_CLEANUP_KEY);
-      if (needsOneTimeAnchorReset) {
-        localStorage.setItem(ANCHOR_CLEANUP_KEY, '1');
-        return {
-          ...hydrated,
-          connector: {
-            ...hydrated.connector,
-            anchorSync: true,
-            syncAnchorOffset: { du: 0, dv: 0 },
-          },
-          points: hydrated.points.map((pt) =>
-            pt.anchorOffset ? { ...pt, anchorOffset: undefined } : pt
-          ),
-        };
-      }
-      if (hydrated.connector.anchorSync !== false) {
-        return {
-          ...hydrated,
-          points: hydrated.points.map((pt) =>
-            pt.anchorOffset ? { ...pt, anchorOffset: undefined } : pt
-          ),
-        };
-      }
-      return hydrated;
+      return {
+        slides: [makeSlideEntry(sanitizeHydratedSlide(parsed), 1)],
+        activeSlideIndex: 0,
+      };
     }
   } catch {
     // ignore storage errors
   }
-  return INITIAL_STATE;
+  return { slides: [makeSlideEntry(INITIAL_STATE, 1)], activeSlideIndex: 0 };
 }
 
 export default function App() {
-  const [history, setHistory] = useState<{ stack: InfographicState[]; index: number }>(() => ({
-    stack: [loadInitialState()],
-    index: 0,
-  }));
+  const [deck, setDeck] = useState<DeckState>(() => loadInitialDeck());
 
-  const state = history.stack[history.index];
-  const canUndo = history.index > 0;
-  const canRedo = history.index < history.stack.length - 1;
+  const activeSlideIndex = Math.max(0, Math.min(deck.slides.length - 1, deck.activeSlideIndex));
+  const activeSlide = deck.slides[activeSlideIndex];
+  const state = activeSlide.stack[activeSlide.index];
+  const canUndo = activeSlide.index > 0;
+  const canRedo = activeSlide.index < activeSlide.stack.length - 1;
 
   const [activeTab, setActiveTab] = useState<SidebarTab>('template');
   const [focusTarget, setFocusTarget] = useState<ActiveFocusTarget>(null);
@@ -225,13 +271,19 @@ export default function App() {
     loadGoogleFont(state.typography.fontFamily);
   }, [state.typography.fontFamily]);
 
+  // Persist entire multi-slide deck in localStorage
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      const payload = {
+        version: 2,
+        activeSlideIndex: deck.activeSlideIndex,
+        slides: deck.slides.map((s) => s.stack[s.index]),
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // ignore quota errors
     }
-  }, [state]);
+  }, [deck]);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -245,32 +297,131 @@ export default function App() {
 
   const updateState = useCallback(
     (updater: (prev: InfographicState) => InfographicState) => {
-      setHistory((prev) => {
-        const current = prev.stack[prev.index];
+      setDeck((prevDeck) => {
+        const idx = Math.max(0, Math.min(prevDeck.slides.length - 1, prevDeck.activeSlideIndex));
+        const slide = prevDeck.slides[idx];
+        const current = slide.stack[slide.index];
         const next = updater(current);
-        if (next === current) return prev;
-        const truncated = prev.stack.slice(0, prev.index + 1);
+        if (next === current) return prevDeck;
+        const truncated = slide.stack.slice(0, slide.index + 1);
         truncated.push(next);
         if (truncated.length > MAX_HISTORY) {
           truncated.shift();
         }
-        return { stack: truncated, index: truncated.length - 1 };
+        const updatedSlides = prevDeck.slides.map((s, i) =>
+          i === idx ? { ...s, stack: truncated, index: truncated.length - 1 } : s
+        );
+        return { ...prevDeck, slides: updatedSlides };
       });
     },
     []
   );
 
   const handleUndo = useCallback(() => {
-    setHistory((prev) =>
-      prev.index > 0 ? { ...prev, index: prev.index - 1 } : prev
-    );
+    setDeck((prevDeck) => {
+      const idx = Math.max(0, Math.min(prevDeck.slides.length - 1, prevDeck.activeSlideIndex));
+      const slide = prevDeck.slides[idx];
+      if (slide.index <= 0) return prevDeck;
+      return {
+        ...prevDeck,
+        slides: prevDeck.slides.map((s, i) =>
+          i === idx ? { ...s, index: s.index - 1 } : s
+        ),
+      };
+    });
   }, []);
 
   const handleRedo = useCallback(() => {
-    setHistory((prev) =>
-      prev.index < prev.stack.length - 1 ? { ...prev, index: prev.index + 1 } : prev
-    );
+    setDeck((prevDeck) => {
+      const idx = Math.max(0, Math.min(prevDeck.slides.length - 1, prevDeck.activeSlideIndex));
+      const slide = prevDeck.slides[idx];
+      if (slide.index >= slide.stack.length - 1) return prevDeck;
+      return {
+        ...prevDeck,
+        slides: prevDeck.slides.map((s, i) =>
+          i === idx ? { ...s, index: s.index + 1 } : s
+        ),
+      };
+    });
   }, []);
+
+  const handleSelectSlide = useCallback((idx: number) => {
+    setDeck((prev) => ({
+      ...prev,
+      activeSlideIndex: Math.max(0, Math.min(prev.slides.length - 1, idx)),
+    }));
+    setFocusTarget(null);
+  }, []);
+
+  const handleAddSlide = useCallback(() => {
+    setDeck((prev) => {
+      const current = prev.slides[prev.activeSlideIndex]?.stack[prev.slides[prev.activeSlideIndex].index] ?? INITIAL_STATE;
+      const nextNum = prev.slides.length + 1;
+      const freshSlide: InfographicState = {
+        ...INITIAL_STATE,
+        aspectRatio: current.aspectRatio,
+        template: current.template,
+        title: `Slide ${nextNum} — Strategic Overview`,
+        colors: JSON.parse(JSON.stringify(current.colors)),
+        typography: { ...current.typography },
+        pageNumber: {
+          ...current.pageNumber,
+          text: `${String(nextNum).padStart(2, '0')} / ${String(nextNum).padStart(2, '0')}`,
+        },
+        points: INITIAL_STATE.points.map((pt, i) => ({
+          ...pt,
+          id: `pt-${Date.now()}-${nextNum}-${i + 1}`,
+        })),
+      };
+      const nextSlides = [...prev.slides, makeSlideEntry(freshSlide, nextNum)];
+      return {
+        slides: nextSlides,
+        activeSlideIndex: nextSlides.length - 1,
+      };
+    });
+    setFocusTarget(null);
+    notify('New slide added to deck');
+  }, [notify]);
+
+  const handleDuplicateSlide = useCallback(
+    (idx: number) => {
+      setDeck((prev) => {
+        const source = prev.slides[idx];
+        if (!source) return prev;
+        const sourceState = source.stack[source.index];
+        const cloned: InfographicState = JSON.parse(JSON.stringify(sourceState));
+        const nextSlides = [...prev.slides];
+        nextSlides.splice(idx + 1, 0, makeSlideEntry(cloned, prev.slides.length + 1));
+        return {
+          slides: nextSlides,
+          activeSlideIndex: idx + 1,
+        };
+      });
+      setFocusTarget(null);
+      notify(`Slide ${idx + 1} duplicated`);
+    },
+    [notify]
+  );
+
+  const handleDeleteSlide = useCallback(
+    (idx: number) => {
+      setDeck((prev) => {
+        if (prev.slides.length <= 1) return prev;
+        const nextSlides = prev.slides.filter((_, i) => i !== idx);
+        const nextActive = Math.max(
+          0,
+          Math.min(nextSlides.length - 1, prev.activeSlideIndex > idx ? prev.activeSlideIndex - 1 : prev.activeSlideIndex)
+        );
+        return {
+          slides: nextSlides,
+          activeSlideIndex: nextActive,
+        };
+      });
+      setFocusTarget(null);
+      notify(`Slide ${idx + 1} deleted`);
+    },
+    [notify]
+  );
 
   const handleAddPoint = useCallback(() => {
     updateState((prev) => {
@@ -444,7 +595,6 @@ export default function App() {
   const handleSelectHit = useCallback((target: ActiveFocusTarget) => {
     setFocusTarget(target);
     if (target) {
-      setActiveTab('content');
       setMobileDrawerOpen(true);
     }
   }, []);
@@ -489,10 +639,29 @@ export default function App() {
     }
   };
 
+  const handleExportAllSlidesPdf = async () => {
+    setExportMenuOpen(false);
+    setExportBusy(`PDF (${deck.slides.length})`);
+    try {
+      const allSlides = deck.slides.map((s) => s.stack[s.index]);
+      await downloadMultiSlidePdfFile(allSlides);
+      notify(`Multi-slide Vector PDF (${allSlides.length} slides) downloaded`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to export multi-slide PDF.', true);
+    } finally {
+      setExportBusy(null);
+    }
+  };
+
   const handleSaveJson = () => {
     setExportMenuOpen(false);
-    downloadProjectJson(state);
-    notify('Project JSON saved');
+    const allSlides = deck.slides.map((s) => s.stack[s.index]);
+    downloadProjectJson(allSlides, activeSlideIndex);
+    notify(
+      allSlides.length > 1
+        ? `Deck project (${allSlides.length} slides) saved as JSON`
+        : 'Project JSON saved'
+    );
   };
 
   const handleLoadJsonFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -501,9 +670,18 @@ export default function App() {
     if (!file) return;
     try {
       const text = await file.text();
-      const loaded = parseProjectJson(text);
-      updateState(() => hydrateState(loaded));
-      notify(`Project "${file.name}" loaded`);
+      const loadedDeck = parseProjectDeckJson(text);
+      const nextSlides = loadedDeck.slides.map((s, i) => makeSlideEntry(hydrateState(s), i + 1));
+      setDeck({
+        slides: nextSlides,
+        activeSlideIndex: loadedDeck.activeSlideIndex,
+      });
+      setFocusTarget(null);
+      notify(
+        nextSlides.length > 1
+          ? `Loaded "${file.name}" (${nextSlides.length} slides)`
+          : `Project "${file.name}" loaded`
+      );
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to read JSON file.', true);
     }
@@ -518,12 +696,15 @@ export default function App() {
           { id: 'color' as const, label: 'Colors', icon: Palette },
         ].map((tab) => {
           const Icon = tab.icon;
-          const active = activeTab === tab.id;
+          const active = !focusTarget && activeTab === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => {
+                setActiveTab(tab.id);
+                setFocusTarget(null);
+              }}
               className={`flex items-center justify-center gap-1.5 pb-2.5 pt-1.5 text-xs font-bold border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                 active
                   ? 'border-[#2F5BFF] text-[#0B1A5C]'
@@ -538,26 +719,39 @@ export default function App() {
       </div>
 
       <div className="flex-1 overflow-y-auto studio-scroll px-4 pt-4">
-        {activeTab === 'template' && (
-          <TemplatePanel
-            state={state}
-            onChange={updateState}
-            onNotify={notify}
-          />
-        )}
-        {activeTab === 'content' && (
-          <ContentPanel
+        {focusTarget ? (
+          <ContextualInspector
             state={state}
             focusTarget={focusTarget}
+            onSelectFocus={setFocusTarget}
             onChange={updateState}
-            onAddPoint={handleAddPoint}
-            onAddSeriesRow={handleAddSeriesRow}
-            onAddVersusRow={handleAddVersusRow}
+            onDeleteItem={handleDeleteItem}
             onNotify={notify}
           />
-        )}
-        {activeTab === 'color' && (
-          <ColorPanel state={state} onChange={updateState} />
+        ) : (
+          <>
+            {activeTab === 'template' && (
+              <TemplatePanel
+                state={state}
+                onChange={updateState}
+                onNotify={notify}
+              />
+            )}
+            {activeTab === 'content' && (
+              <ContentPanel
+                state={state}
+                focusTarget={focusTarget}
+                onChange={updateState}
+                onAddPoint={handleAddPoint}
+                onAddSeriesRow={handleAddSeriesRow}
+                onAddVersusRow={handleAddVersusRow}
+                onNotify={notify}
+              />
+            )}
+            {activeTab === 'color' && (
+              <ColorPanel state={state} onChange={updateState} />
+            )}
+          </>
         )}
       </div>
     </div>
@@ -697,6 +891,16 @@ export default function App() {
                   <FileText className="w-4 h-4 text-[#2F5BFF]" />
                   Export Vector PDF
                 </button>
+                {deck.slides.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={handleExportAllSlidesPdf}
+                    className="w-full px-3.5 py-2 text-left text-xs font-bold text-[#0B1A5C] hover:bg-[#EEF2FF] flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <FileText className="w-4 h-4 text-[#0B1A5C]" />
+                    Export All Slides (PDF)
+                  </button>
+                )}
                 <div className="my-1 border-t border-[#E6ECFA]" />
                 <button
                   type="button"
@@ -767,15 +971,25 @@ export default function App() {
           </div>
         )}
 
-        <ArtboardCanvas
-          state={state}
-          focusTarget={focusTarget}
-          onSelectHit={handleSelectHit}
-          onChange={updateState}
-          onAdjustItemCount={handleAdjustActiveSchemaCount}
-          onDeleteItem={handleDeleteItem}
-          onNotify={notify}
-        />
+        <div className="flex-1 flex flex-col min-w-0 min-h-0">
+          <ArtboardCanvas
+            state={state}
+            focusTarget={focusTarget}
+            onSelectHit={handleSelectHit}
+            onChange={updateState}
+            onAdjustItemCount={handleAdjustActiveSchemaCount}
+            onDeleteItem={handleDeleteItem}
+            onNotify={notify}
+          />
+          <SlideStrip
+            slides={deck.slides.map((s) => ({ id: s.id, state: s.stack[s.index] }))}
+            activeIndex={activeSlideIndex}
+            onSelectSlide={handleSelectSlide}
+            onAddSlide={handleAddSlide}
+            onDuplicateSlide={handleDuplicateSlide}
+            onDeleteSlide={handleDeleteSlide}
+          />
+        </div>
       </div>
 
       <AiExtractModal

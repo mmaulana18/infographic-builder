@@ -140,12 +140,78 @@ export async function downloadVectorPdfFile(state: InfographicState): Promise<vo
   }
 }
 
-export function downloadProjectJson(state: InfographicState): void {
+/**
+ * Pure Vector PDF export for a multi-slide deck using jsPDF + svg2pdf.js.
+ */
+export async function downloadMultiSlidePdfFile(slides: InfographicState[]): Promise<void> {
+  if (!slides.length) return;
+  if (slides.length === 1) {
+    await downloadVectorPdfFile(slides[0]);
+    return;
+  }
+
+  const firstDims = ASPECT_RATIOS[slides[0].aspectRatio] ?? ASPECT_RATIOS['4:3'];
+  const firstOrientation = firstDims.width >= firstDims.height ? 'landscape' : 'portrait';
+  const doc = new jsPDF({
+    orientation: firstOrientation,
+    unit: 'px',
+    format: [firstDims.width, firstDims.height],
+    hotfixes: ['px_scaling'],
+  });
+
+  const parser = new DOMParser();
+
+  for (let i = 0; i < slides.length; i++) {
+    const slide = slides[i];
+    const dims = ASPECT_RATIOS[slide.aspectRatio] ?? ASPECT_RATIOS['4:3'];
+    const orientation = dims.width >= dims.height ? 'landscape' : 'portrait';
+
+    if (i > 0) {
+      doc.addPage([dims.width, dims.height], orientation);
+    }
+
+    const svgStr = buildCleanExportSvg(slide);
+    const parsed = parser.parseFromString(svgStr, 'image/svg+xml');
+    const svgEl = parsed.documentElement as unknown as SVGSVGElement;
+
+    const container = document.createElement('div');
+    container.style.position = 'fixed';
+    container.style.left = '-99999px';
+    container.style.top = '-99999px';
+    container.style.width = `${dims.width}px`;
+    container.style.height = `${dims.height}px`;
+    container.appendChild(svgEl);
+    document.body.appendChild(container);
+
+    try {
+      await (doc as unknown as { svg: (el: Element, opts: Record<string, number>) => Promise<unknown> }).svg(svgEl, {
+        x: 0,
+        y: 0,
+        width: dims.width,
+        height: dims.height,
+      });
+    } finally {
+      document.body.removeChild(container);
+    }
+  }
+
+  doc.save(`${slugify(slides[0].title)}-deck-${slides.length}slides.pdf`);
+}
+
+export function downloadProjectJson(
+  stateOrSlides: InfographicState | InfographicState[],
+  activeSlideIndex = 0
+): void {
+  const slides = Array.isArray(stateOrSlides) ? stateOrSlides : [stateOrSlides];
+  const safeIdx = Math.max(0, Math.min(slides.length - 1, activeSlideIndex));
+  const activeState = slides[safeIdx] ?? slides[0];
   const payload = {
     app: 'Infographic Builder — Parametric Vector Studio',
-    version: 1,
+    version: 2,
     savedAt: new Date().toISOString(),
-    state,
+    activeSlideIndex: safeIdx,
+    slides,
+    state: activeState,
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], {
     type: 'application/json;charset=utf-8',
@@ -153,18 +219,38 @@ export function downloadProjectJson(state: InfographicState): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${slugify(state.title)}-project.json`;
+  a.download = `${slugify(activeState.title)}-project.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
 
-export function parseProjectJson(text: string): InfographicState {
+export function parseProjectDeckJson(text: string): {
+  slides: InfographicState[];
+  activeSlideIndex: number;
+} {
   const parsed = JSON.parse(text);
+  if (parsed && Array.isArray(parsed.slides) && parsed.slides.length > 0) {
+    const validSlides = parsed.slides.filter(
+      (s: unknown) => s && typeof s === 'object' && Array.isArray((s as InfographicState).points)
+    ) as InfographicState[];
+    if (validSlides.length > 0) {
+      const idx =
+        typeof parsed.activeSlideIndex === 'number'
+          ? Math.max(0, Math.min(validSlides.length - 1, Math.floor(parsed.activeSlideIndex)))
+          : 0;
+      return { slides: validSlides, activeSlideIndex: idx };
+    }
+  }
   const candidate = parsed?.state ?? parsed;
   if (!candidate || typeof candidate !== 'object' || !Array.isArray(candidate.points)) {
     throw new Error('Invalid project JSON format.');
   }
-  return candidate as InfographicState;
+  return { slides: [candidate as InfographicState], activeSlideIndex: 0 };
+}
+
+export function parseProjectJson(text: string): InfographicState {
+  const deck = parseProjectDeckJson(text);
+  return deck.slides[deck.activeSlideIndex] ?? deck.slides[0];
 }

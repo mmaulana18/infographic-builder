@@ -107,6 +107,22 @@
   opacity: 1;
 }
 
+/* Interactive on-canvas shape stretch/resize handles (never exported) */
+.svg-resize-handle-x {
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.svg-resize-handle-y {
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.svg-resize-handle-x:hover rect:first-child,
+.svg-resize-handle-y:hover rect:first-child {
+  fill: #2F5BFF;
+}
+
 /* Clean custom scrollbars for studio inspector */
 .studio-scroll::-webkit-scrollbar {
   width: 6px;

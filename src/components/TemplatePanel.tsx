@@ -103,43 +103,121 @@ const CATEGORIES = [
   'Comparison & Structure',
 ];
 
-function ShapePresetIcon({ id, active }: { id: ShapePresetId; active: boolean }) {
+export function ShapePresetIcon({ id, active }: { id: ShapePresetId; active: boolean }) {
   const fill = active ? '#2F5BFF' : '#64748B';
   switch (id) {
-    case 'main-shape':
+    case 'circle':
       return (
-        <svg viewBox="0 0 24 24" className="w-5 h-5">
-          <path d="M13 15 H18 A3.5 3.5 0 0 1 18 22 H13 Z" fill={active ? '#0B1A5C' : '#94A3B8'} />
-          <path d="M16 3 A2.5 2.5 0 0 1 20 5 V18 A3.5 3.5 0 0 0 16.5 15 H7 A2.5 2.5 0 0 1 5.5 11 Z" fill={fill} />
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
+          <circle cx="12" cy="12" r="8.5" fill={fill} />
+        </svg>
+      );
+    case 'square':
+      return (
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
+          <rect x="4" y="4" width="16" height="16" rx="1" fill={fill} />
+        </svg>
+      );
+    case 'rounded-rect':
+      return (
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
+          <rect x="4" y="4" width="16" height="16" rx="4.5" fill={fill} />
         </svg>
       );
     case 'squircle':
       return (
-        <svg viewBox="0 0 24 24" className="w-5 h-5">
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
           <path d="M12 3 C19 3, 21 5, 21 12 C21 19, 19 21, 12 21 C5 21, 3 19, 3 12 C3 5, 5 3, 12 3 Z" fill={fill} />
+        </svg>
+      );
+    case 'pill':
+      return (
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
+          <rect x="2.5" y="6.5" width="19" height="11" rx="5.5" fill={fill} />
+        </svg>
+      );
+    case 'triangle':
+      return (
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
+          <path d="M12 3.5 L21 19.5 H3 Z" fill={fill} />
+        </svg>
+      );
+    case 'diamond':
+      return (
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
+          <path d="M12 2.5 L21.5 12 L12 21.5 L2.5 12 Z" fill={fill} />
+        </svg>
+      );
+    case 'pentagon':
+      return (
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
+          <path d="M12 2.8 L21 9.4 L17.6 20 H6.4 L3 9.4 Z" fill={fill} />
         </svg>
       );
     case 'hexagon':
       return (
-        <svg viewBox="0 0 24 24" className="w-5 h-5">
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
           <path d="M12 2.5 L20.2 7.2 V16.8 L12 21.5 L3.8 16.8 V7.2 Z" fill={fill} />
+        </svg>
+      );
+    case 'octagon':
+      return (
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
+          <path d="M8 3 H16 L21 8 V16 L16 21 H8 L3 16 V8 Z" fill={fill} />
+        </svg>
+      );
+    case 'star':
+      return (
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
+          <path d="M12 2.5 L14.8 8.8 L21.5 9.4 L16.4 13.8 L18 20.5 L12 17 L6 20.5 L7.6 13.8 L2.5 9.4 L9.2 8.8 Z" fill={fill} />
+        </svg>
+      );
+    case 'parallelogram':
+      return (
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
+          <path d="M7 5 H21 L17 19 H3 Z" fill={fill} />
+        </svg>
+      );
+    case 'trapezoid':
+      return (
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
+          <path d="M6.5 5 H17.5 L21 19 H3 Z" fill={fill} />
         </svg>
       );
     case 'chevron':
       return (
-        <svg viewBox="0 0 24 24" className="w-5 h-5">
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
           <path d="M5 4 H13 L20 12 L13 20 H5 L11.5 12 Z" fill={fill} />
+        </svg>
+      );
+    case 'arrow':
+      return (
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
+          <path d="M3 8.5 H12.5 V4.5 L21 12 L12.5 19.5 V15.5 H3 Z" fill={fill} />
+        </svg>
+      );
+    case 'shield':
+      return (
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
+          <path d="M5 4 H19 V12 C19 16.5 15.8 19.5 12 21.2 C8.2 19.5 5 16.5 5 12 Z" fill={fill} />
         </svg>
       );
     case 'teardrop':
       return (
-        <svg viewBox="0 0 24 24" className="w-5 h-5">
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
           <path d="M12 2.5 C16.5 8.2, 20 12, 20 15.5 A8 8 0 0 1 4 15.5 C4 12, 7.5 8.2, 12 2.5 Z" fill={fill} />
+        </svg>
+      );
+    case 'main-shape':
+      return (
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
+          <path d="M13 15 H18 A3.5 3.5 0 0 1 18 22 H13 Z" fill={active ? '#0B1A5C' : '#94A3B8'} />
+          <path d="M16 3 A2.5 2.5 0 0 1 20 5 V18 A3.5 3.5 0 0 0 16.5 15 H7 A2.5 2.5 0 0 1 5.5 11 Z" fill={fill} />
         </svg>
       );
     default:
       return (
-        <svg viewBox="0 0 24 24" className="w-5 h-5">
+        <svg viewBox="0 0 24 24" className="w-4.5 h-4.5">
           <rect x="4" y="4" width="7" height="7" rx="2" fill={fill} />
           <circle cx="16.5" cy="7.5" r="3.5" fill={active ? '#0B1A5C' : '#94A3B8'} />
           <rect x="4" y="13" width="16" height="7" rx="2" fill={fill} fillOpacity="0.45" />
@@ -161,7 +239,7 @@ const CARD_BOX_COLOR_MODES: Array<{ id: CardBoxColorMode; label: string }> = [
   { id: 'neutral', label: 'Neutral Card' },
 ];
 
-function CardBoxShapeIcon({ id, active }: { id: CardBoxShapeId; active: boolean }) {
+export function CardBoxShapeIcon({ id, active }: { id: CardBoxShapeId; active: boolean }) {
   const stroke = active ? '#2F5BFF' : '#64748B';
   const fill = active ? 'rgba(47,91,255,0.14)' : 'rgba(100,116,139,0.1)';
   switch (id) {
@@ -377,7 +455,7 @@ export function TemplatePanel({ state, onChange, onNotify }: Props) {
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-4 gap-1.5">
           {SHAPE_PRESETS.map((preset) => {
             const active = state.shapePreset === preset.id;
             return (
@@ -385,7 +463,7 @@ export function TemplatePanel({ state, onChange, onNotify }: Props) {
                 key={preset.id}
                 type="button"
                 onClick={() => onChange((prev) => ({ ...prev, shapePreset: preset.id }))}
-                className={`flex flex-col items-center gap-1 p-2 rounded-lg border text-center transition-all cursor-pointer ${
+                className={`flex flex-col items-center gap-1 px-1.5 py-2 rounded-lg border text-center transition-all cursor-pointer ${
                   active
                     ? 'border-[#2F5BFF] bg-white ring-1 ring-[#2F5BFF]/30'
                     : 'border-[#E6ECFA] bg-white/75 hover:border-[#B8C6E8] hover:bg-white'
@@ -393,7 +471,7 @@ export function TemplatePanel({ state, onChange, onNotify }: Props) {
                 title={preset.desc}
               >
                 <ShapePresetIcon id={preset.id} active={active} />
-                <span className="text-[10.5px] font-semibold text-[#0B0F14] leading-tight truncate max-w-full">
+                <span className="text-[9.5px] font-semibold text-[#0B0F14] leading-tight truncate max-w-full">
                   {preset.label}
                 </span>
               </button>

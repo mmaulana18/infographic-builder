@@ -183,9 +183,22 @@ export interface VersusData {
 export type ShapePresetId =
   | 'default'
   | 'main-shape'
+  | 'circle'
+  | 'square'
+  | 'rounded-rect'
   | 'squircle'
+  | 'pill'
+  | 'triangle'
+  | 'diamond'
+  | 'pentagon'
   | 'hexagon'
+  | 'octagon'
+  | 'star'
+  | 'parallelogram'
+  | 'trapezoid'
   | 'chevron'
+  | 'arrow'
+  | 'shield'
   | 'teardrop'
   | 'custom';
 
@@ -388,12 +401,14 @@ export interface TemplateMeta {
   flagship?: boolean;
 }
 
+export type FocusPart = 'shape' | 'textbox' | 'badge' | 'connector';
+
 export type ActiveFocusTarget =
   | null
   | { type: 'header' }
   | { type: 'badge' }
   | { type: 'footer' }
-  | { type: 'point'; index: number }
-  | { type: 'series'; index: number }
+  | { type: 'point'; index: number; part?: FocusPart }
+  | { type: 'series'; index: number; part?: FocusPart }
   | { type: 'versus-header'; side: 'left' | 'right' }
   | { type: 'versus-row'; index: number };
