@@ -152,6 +152,7 @@ export function renderBarChart(
         transform: t,
         preserveAspect: false,
         objectStyle: state.objectStyle,
+        shapeGeometry: state.shapeGeometry,
         strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
       });
     } else if (skin === 'folded-ribbon') {
@@ -461,6 +462,7 @@ export function renderLineChart(
             fillSecondary: resolved.foldFill,
             transform: t,
             objectStyle: state.objectStyle,
+            shapeGeometry: state.shapeGeometry,
             strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
           })
         : objStyle.isOutline
@@ -610,6 +612,7 @@ export function renderProportionChart(
              fillSecondary: itemFills[0]?.foldFill,
              transform: t,
              objectStyle: state.objectStyle,
+             shapeGeometry: state.shapeGeometry,
              strokePaint: itemObjStyles[0]?.strokePaint !== 'none' ? itemObjStyles[0]?.strokePaint : undefined,
            })}
          </g>`
@@ -667,6 +670,7 @@ export function renderProportionChart(
                fillSecondary: resolved.foldFill,
                transform: t,
                objectStyle: state.objectStyle,
+               shapeGeometry: state.shapeGeometry,
                strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
              })}
            </g>`
@@ -727,6 +731,7 @@ export function renderProportionChart(
             fillSecondary: resolved.foldFill,
             transform: t,
             objectStyle: state.objectStyle,
+            shapeGeometry: state.shapeGeometry,
             strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
           })
         : `<rect x="${legendX.toFixed(1)}" y="${(y + 2).toFixed(1)}" width="14" height="14" rx="4" ${objStyle.mainAttrs} fill-opacity="${objStyle.isOutline ? '0' : color.opacity.toFixed(2)}" />`;

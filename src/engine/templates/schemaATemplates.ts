@@ -174,6 +174,7 @@ export function renderPinwheel(
       t,
       {
         objectStyle: state.objectStyle,
+        shapeGeometry: state.shapeGeometry,
         strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
         scaleFactor: scale * (t.scale || 1),
       }
@@ -414,6 +415,7 @@ export function renderTieredStack(
             fillPrimary: resolved.fill,
             fillSecondary: resolved.foldFill,
             objectStyle: state.objectStyle,
+            shapeGeometry: state.shapeGeometry,
             strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
           })}
         </g>
@@ -765,8 +767,8 @@ export function renderTimeline(
     );
   };
 
-  // Render segmented rails cleanly outside every icon node (prevents hollow outline overlap)
-  if (state.connector.style !== 'none' && n > 1) {
+  // Render segmented rails cleanly outside every icon node (independently toggleable via showRailLine)
+  if (state.connector.showRailLine !== false && n > 1) {
     if (isSingleRow) {
       for (let i = 0; i < n - 1; i++) {
         pushRailSegment(
@@ -848,10 +850,16 @@ export function renderTimeline(
     if (objStyle.def) defsArr.push(objStyle.def);
 
     const itemPaints = resolveItemPaints(`tl-item-${i}`, item.overrides, theme, defsArr, canvasBox);
-    const { nx, ny, above } = nodes[i];
+    const { nx, ny, above, row } = nodes[i];
     const hitId = `point-${i}`;
     const isActive = interactive && activeHitId === hitId;
     const badgeStr = (item.badge || String(i + 1).padStart(2, '0')).slice(0, 6);
+
+    // Automatically mirror directional shapes (Chevron, Arrow, etc.) on Right->Left return row (Row 2)
+    // so they visually flow along the serpentine timeline while keeping inner icons 100% upright!
+    const flipForReturnRow =
+      row === 1 && (state.shapeGeometry?.autoFlipReturnRow ?? true);
+    const nodeTransform = flipForReturnRow ? { ...t, unitFlipH: !t.unitFlipH } : t;
 
     // 1. Icon Node Graphic (supports flexible Horizontal / Vertical / Diagonal orientation & aspect!)
     const isRoundNode = Math.abs(nodeRx - nodeRy) < 0.6 && Math.abs(t.unitRotate % 180) < 0.5;
@@ -868,8 +876,9 @@ export function renderTimeline(
           color,
           fillPrimary: resolved.fill,
           fillSecondary: resolved.foldFill,
-          transform: t,
+          transform: nodeTransform,
           objectStyle: state.objectStyle,
+          shapeGeometry: state.shapeGeometry,
           strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
         })
       : isRoundNode
@@ -887,7 +896,8 @@ export function renderTimeline(
           width: nodeW,
           height: nodeH,
           preserveAspect: preserveNodeAspect,
-          transform: t,
+          transform: nodeTransform,
+          shapeGeometry: state.shapeGeometry,
         })
       : { dx: 0, dy: 0 };
 
@@ -1338,6 +1348,7 @@ export function renderRoadmap(
           height: rmH,
           preserveAspect: rmPreserve,
           transform: t,
+          shapeGeometry: state.shapeGeometry,
         })
       : { dx: 0, dy: 0 };
     const rmCx = x + 14 + rmW / 2;
@@ -1357,6 +1368,7 @@ export function renderRoadmap(
           fillSecondary: resolved.foldFill,
           transform: t,
           objectStyle: state.objectStyle,
+          shapeGeometry: state.shapeGeometry,
           strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
         })}${renderShapeMarkerContent({
           cx: rmCx + rmOpt.dx + (state.markers.iconOffsetX ?? 0),
@@ -1516,6 +1528,7 @@ export function renderFunnel(
             transform: t,
             preserveAspect: false,
             objectStyle: state.objectStyle,
+            shapeGeometry: state.shapeGeometry,
             strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
           })}
         </g>
@@ -1737,6 +1750,7 @@ export function renderSteps(
             height: stH,
             preserveAspect: stPreserve,
             transform: t,
+            shapeGeometry: state.shapeGeometry,
           })
         : { dx: 0, dy: 0 };
 
@@ -1754,6 +1768,7 @@ export function renderSteps(
             fillSecondary: resolved.foldFill,
             transform: t,
             objectStyle: state.objectStyle,
+            shapeGeometry: state.shapeGeometry,
             strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
           })
         : objStyle.isOutline
@@ -1828,7 +1843,7 @@ export function renderSteps(
     const cardW = bounds.contentWidth - 94;
     const cardX = t.unitFlipH ? bounds.padX : spineX + 48;
 
-    if (state.connector.style !== 'none') {
+    if (state.connector.showRailLine !== false) {
       parts.push(
         `<line x1="${spineX}" y1="${startY + rowH / 2}" x2="${spineX}" y2="${startY + totalH - rowH / 2}" stroke="${theme.connectorColor}" stroke-width="${Math.max(1.8, state.connector.width + 1)}"${connectorDashAttr(state.connector.style, state.connector.width)} />`
       );
@@ -1875,6 +1890,7 @@ export function renderSteps(
             height: vH,
             preserveAspect: vPreserve,
             transform: t,
+            shapeGeometry: state.shapeGeometry,
           })
         : { dx: 0, dy: 0 };
 
@@ -1892,6 +1908,7 @@ export function renderSteps(
             fillSecondary: resolved.foldFill,
             transform: t,
             objectStyle: state.objectStyle,
+            shapeGeometry: state.shapeGeometry,
             strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
           })
         : objStyle.isOutline
@@ -1901,7 +1918,7 @@ export function renderSteps(
       parts.push(`
         <g${hitAttr(interactive, hitId, activeHitId)}>
           ${
-            state.connector.style !== 'none'
+            state.connector.style !== 'none' && state.connector.showConnectorLine !== false
               ? `<line${interactive ? ' data-hit-part="connector"' : ''} x1="${t.unitFlipH ? cardX + cardW : spineX + 20}" y1="${midY}" x2="${t.unitFlipH ? spineX - 20 : cardX}" y2="${midY}" stroke="${itemPaints.connectorColor}" stroke-width="${Math.max(1.2, state.connector.width)}"${connectorDashAttr(state.connector.style, state.connector.width)} />`
               : ''
           }
@@ -2004,6 +2021,7 @@ export function renderSteps(
             height: lH,
             preserveAspect: lPreserve,
             transform: t,
+            shapeGeometry: state.shapeGeometry,
           })
         : { dx: 0, dy: 0 };
 
@@ -2021,6 +2039,7 @@ export function renderSteps(
             fillSecondary: resolved.foldFill,
             transform: t,
             objectStyle: state.objectStyle,
+            shapeGeometry: state.shapeGeometry,
             strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
           })
         : objStyle.isOutline
@@ -2305,6 +2324,7 @@ export function renderBento(
              fillSecondary: isHero ? color.textOnBase : resolved.foldFill,
              transform: t,
              objectStyle: state.objectStyle,
+             shapeGeometry: state.shapeGeometry,
              strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
            })}
          </g>`
@@ -2507,6 +2527,7 @@ export function renderQuadrant(
                 fillSecondary: resolved.foldFill,
                 transform: t,
                 objectStyle: state.objectStyle,
+                shapeGeometry: state.shapeGeometry,
                 strokePaint: objStyle.strokePaint !== 'none' ? objStyle.strokePaint : undefined,
               })
             : showIcon

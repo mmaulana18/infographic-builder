@@ -39,14 +39,19 @@ import {
   PageNumberPosition,
   PaintSpec,
   ProportionSkin,
+  ShapeGeometryConfig,
   TextAlign,
 } from '../types/infographic';
 import {
   BADGE_BOX_SHAPES,
   CARD_BOX_SHAPES,
   DEFAULT_BADGE_BOX,
+  DEFAULT_SHAPE_GEOMETRY,
   DEFAULT_TRANSFORM,
+  getPresetGeometryPatch,
+  isPolygonShapePreset,
   SHAPE_PRESETS,
+  supportsCornerRadiusPreset,
 } from '../engine/shapeEngine';
 import {
   MAX_RECOLORABLE_SVG_COLORS,
@@ -214,6 +219,22 @@ export function ContextualInspector({
 
   const togglePaint = (key: string) =>
     setOpenPaintKey((prev) => (prev === key ? null : key));
+
+  const shapeGeom: ShapeGeometryConfig = {
+    ...DEFAULT_SHAPE_GEOMETRY,
+    ...(state.shapeGeometry ?? {}),
+  };
+
+  const updateShapeGeometry = (patch: Partial<ShapeGeometryConfig>) => {
+    onChange((prev) => ({
+      ...prev,
+      shapeGeometry: {
+        ...DEFAULT_SHAPE_GEOMETRY,
+        ...(prev.shapeGeometry ?? {}),
+        ...patch,
+      },
+    }));
+  };
 
   const updateTransform = (patch: Partial<ObjectTransform>) => {
     onChange((prev) => ({
@@ -986,6 +1007,21 @@ export function ContextualInspector({
                     className="accent-[#2F5BFF]"
                   />
                 </label>
+
+                <label className="flex items-center justify-between text-[11px] font-semibold text-[#0B1A5C] pt-1 border-t border-[#EEF2FF] cursor-pointer">
+                  <span>Show Shape–Box Connector Line</span>
+                  <input
+                    type="checkbox"
+                    checked={state.connector.showConnectorLine !== false}
+                    onChange={(e) =>
+                      onChange((prev) => ({
+                        ...prev,
+                        connector: { ...prev.connector, showConnectorLine: e.target.checked },
+                      }))
+                    }
+                    className="accent-[#2F5BFF]"
+                  />
+                </label>
               </section>
 
               {/* Per-Item Text Box Paints */}
@@ -1076,7 +1112,13 @@ export function ContextualInspector({
                       <button
                         key={preset.id}
                         type="button"
-                        onClick={() => onChange((prev) => ({ ...prev, shapePreset: preset.id }))}
+                        onClick={() =>
+                          onChange((prev) => ({
+                            ...prev,
+                            shapePreset: preset.id,
+                            shapeGeometry: getPresetGeometryPatch(preset.id, prev.shapeGeometry),
+                          }))
+                        }
                         className={`flex flex-col items-center gap-1 px-1 py-1.5 rounded-lg border text-center transition-all cursor-pointer ${
                           active
                             ? 'border-[#2F5BFF] bg-[#EEF2FF]/70 ring-1 ring-[#2F5BFF]/30'
@@ -1092,6 +1134,72 @@ export function ContextualInspector({
                     );
                   })}
                 </div>
+
+                {(supportsCornerRadiusPreset(state.shapePreset) || state.template === 'timeline') && (
+                  <div className="pt-2.5 border-t border-[#EEF2FF] space-y-2.5">
+                    {supportsCornerRadiusPreset(state.shapePreset) && (
+                      <MetricSlider
+                        label="Corner Radius"
+                        value={shapeGeom.cornerRadius}
+                        min={0}
+                        max={100}
+                        step={1}
+                        unit="%"
+                        compact
+                        onChange={(cornerRadius) => updateShapeGeometry({ cornerRadius })}
+                      />
+                    )}
+                    {isPolygonShapePreset(state.shapePreset) && (
+                      <MetricSlider
+                        label="Polygon Sides"
+                        value={shapeGeom.polygonSides}
+                        min={3}
+                        max={16}
+                        step={1}
+                        unit=""
+                        compact
+                        onChange={(polygonSides) => updateShapeGeometry({ polygonSides })}
+                      />
+                    )}
+                    {state.shapePreset === 'star' && (
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <MetricSlider
+                          label="Star Points"
+                          value={shapeGeom.starPoints}
+                          min={3}
+                          max={16}
+                          step={1}
+                          unit=""
+                          compact
+                          onChange={(starPoints) => updateShapeGeometry({ starPoints })}
+                        />
+                        <MetricSlider
+                          label="Inner Depth"
+                          value={Math.round(shapeGeom.starInnerRatio * 100)}
+                          min={20}
+                          max={85}
+                          step={1}
+                          unit="%"
+                          compact
+                          onChange={(pct) => updateShapeGeometry({ starInnerRatio: pct / 100 })}
+                        />
+                      </div>
+                    )}
+                    {state.template === 'timeline' && (
+                      <label className="flex items-center justify-between text-[11px] font-medium text-[#485673] cursor-pointer">
+                        <span>Auto-Flip Return Row (Z-Flow)</span>
+                        <input
+                          type="checkbox"
+                          checked={shapeGeom.autoFlipReturnRow !== false}
+                          onChange={(e) =>
+                            updateShapeGeometry({ autoFlipReturnRow: e.target.checked })
+                          }
+                          className="accent-[#2F5BFF]"
+                        />
+                      </label>
+                    )}
+                  </div>
+                )}
               </section>
 
               {/* Direct Stretch / Proportions & Orientation */}
@@ -1631,6 +1739,37 @@ export function ContextualInspector({
               <RotateCcw className="w-3 h-3" />
               Reset
             </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-[#F8FAFF] border border-[#DCE4FA] text-[11px] font-semibold text-[#0B0F14] cursor-pointer">
+              <span>Shape–Box Line</span>
+              <input
+                type="checkbox"
+                checked={state.connector.showConnectorLine !== false}
+                onChange={(e) =>
+                  onChange((prev) => ({
+                    ...prev,
+                    connector: { ...prev.connector, showConnectorLine: e.target.checked },
+                  }))
+                }
+                className="accent-[#2F5BFF]"
+              />
+            </label>
+            <label className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-[#F8FAFF] border border-[#DCE4FA] text-[11px] font-semibold text-[#0B0F14] cursor-pointer">
+              <span>Flow Rail Line</span>
+              <input
+                type="checkbox"
+                checked={state.connector.showRailLine !== false}
+                onChange={(e) =>
+                  onChange((prev) => ({
+                    ...prev,
+                    connector: { ...prev.connector, showRailLine: e.target.checked },
+                  }))
+                }
+                className="accent-[#2F5BFF]"
+              />
+            </label>
           </div>
 
           <label className="block space-y-1">

@@ -26,13 +26,22 @@ import {
   ObjectTransform,
   PaintSpec,
   ProportionSkin,
+  ShapeGeometryConfig,
   ShapePresetId,
   StepsLayout,
   TemplateId,
   TextAlign,
 } from '../types/infographic';
 import { TEMPLATE_CATALOG } from '../data/presets';
-import { CARD_BOX_SHAPES, DEFAULT_TRANSFORM, SHAPE_PRESETS } from '../engine/shapeEngine';
+import {
+  CARD_BOX_SHAPES,
+  DEFAULT_SHAPE_GEOMETRY,
+  DEFAULT_TRANSFORM,
+  getPresetGeometryPatch,
+  isPolygonShapePreset,
+  SHAPE_PRESETS,
+  supportsCornerRadiusPreset,
+} from '../engine/shapeEngine';
 import {
   MAX_RECOLORABLE_SVG_COLORS,
   parseCustomSvgFile,
@@ -329,6 +338,22 @@ export function TemplatePanel({ state, onChange, onNotify }: Props) {
     }));
   };
 
+  const shapeGeom: ShapeGeometryConfig = {
+    ...DEFAULT_SHAPE_GEOMETRY,
+    ...(state.shapeGeometry ?? {}),
+  };
+
+  const updateShapeGeometry = (patch: Partial<ShapeGeometryConfig>) => {
+    onChange((prev) => ({
+      ...prev,
+      shapeGeometry: {
+        ...DEFAULT_SHAPE_GEOMETRY,
+        ...(prev.shapeGeometry ?? {}),
+        ...patch,
+      },
+    }));
+  };
+
   const updateCardBox = (patch: Partial<CardBoxConfig>) => {
     onChange((prev) => ({
       ...prev,
@@ -462,7 +487,13 @@ export function TemplatePanel({ state, onChange, onNotify }: Props) {
               <button
                 key={preset.id}
                 type="button"
-                onClick={() => onChange((prev) => ({ ...prev, shapePreset: preset.id }))}
+                onClick={() =>
+                  onChange((prev) => ({
+                    ...prev,
+                    shapePreset: preset.id,
+                    shapeGeometry: getPresetGeometryPatch(preset.id, prev.shapeGeometry),
+                  }))
+                }
                 className={`flex flex-col items-center gap-1 px-1.5 py-2 rounded-lg border text-center transition-all cursor-pointer ${
                   active
                     ? 'border-[#2F5BFF] bg-white ring-1 ring-[#2F5BFF]/30'
@@ -478,6 +509,78 @@ export function TemplatePanel({ state, onChange, onNotify }: Props) {
             );
           })}
         </div>
+
+        {(supportsCornerRadiusPreset(state.shapePreset) || state.template === 'timeline') && (
+          <div className="rounded-lg border border-[#DCE4FA] bg-white p-2.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-bold text-[#0B1A5C]">Shape Geometry</span>
+              <span className="text-[10px] font-mono text-[#6E7C99]">Parametric</span>
+            </div>
+
+            {supportsCornerRadiusPreset(state.shapePreset) && (
+              <MetricSlider
+                label="Corner Radius"
+                value={shapeGeom.cornerRadius}
+                min={0}
+                max={100}
+                step={1}
+                unit="%"
+                compact
+                onChange={(cornerRadius) => updateShapeGeometry({ cornerRadius })}
+              />
+            )}
+
+            {isPolygonShapePreset(state.shapePreset) && (
+              <MetricSlider
+                label="Polygon Sides"
+                value={shapeGeom.polygonSides}
+                min={3}
+                max={16}
+                step={1}
+                unit=""
+                compact
+                onChange={(polygonSides) => updateShapeGeometry({ polygonSides })}
+              />
+            )}
+
+            {state.shapePreset === 'star' && (
+              <div className="grid grid-cols-2 gap-2.5">
+                <MetricSlider
+                  label="Star Points"
+                  value={shapeGeom.starPoints}
+                  min={3}
+                  max={16}
+                  step={1}
+                  unit=""
+                  compact
+                  onChange={(starPoints) => updateShapeGeometry({ starPoints })}
+                />
+                <MetricSlider
+                  label="Inner Depth"
+                  value={Math.round(shapeGeom.starInnerRatio * 100)}
+                  min={20}
+                  max={85}
+                  step={1}
+                  unit="%"
+                  compact
+                  onChange={(pct) => updateShapeGeometry({ starInnerRatio: pct / 100 })}
+                />
+              </div>
+            )}
+
+            {state.template === 'timeline' && (
+              <label className="flex items-center justify-between text-[11px] font-medium text-[#485673] pt-1 border-t border-[#EEF2FF] cursor-pointer">
+                <span>Auto-Flip Return Row (Z-Flow)</span>
+                <input
+                  type="checkbox"
+                  checked={shapeGeom.autoFlipReturnRow !== false}
+                  onChange={(e) => updateShapeGeometry({ autoFlipReturnRow: e.target.checked })}
+                  className="h-3.5 w-3.5 accent-[#2F5BFF]"
+                />
+              </label>
+            )}
+          </div>
+        )}
 
         {state.customShape && (
           <div className="rounded-lg border border-[#2F5BFF]/30 bg-white p-2.5 space-y-2">
@@ -886,11 +989,42 @@ export function TemplatePanel({ state, onChange, onNotify }: Props) {
           </button>
         </div>
 
+        <div className="grid grid-cols-2 gap-2">
+          <label className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-[#F8FAFF] border border-[#DCE4FA] text-[11px] font-semibold text-[#0B0F14] cursor-pointer">
+            <span>Shape–Box Line</span>
+            <input
+              type="checkbox"
+              checked={state.connector.showConnectorLine !== false}
+              onChange={(e) =>
+                onChange((prev) => ({
+                  ...prev,
+                  connector: { ...prev.connector, showConnectorLine: e.target.checked },
+                }))
+              }
+              className="h-3.5 w-3.5 accent-[#2F5BFF]"
+            />
+          </label>
+          <label className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-[#F8FAFF] border border-[#DCE4FA] text-[11px] font-semibold text-[#0B0F14] cursor-pointer">
+            <span>Flow Rail Line</span>
+            <input
+              type="checkbox"
+              checked={state.connector.showRailLine !== false}
+              onChange={(e) =>
+                onChange((prev) => ({
+                  ...prev,
+                  connector: { ...prev.connector, showRailLine: e.target.checked },
+                }))
+              }
+              className="h-3.5 w-3.5 accent-[#2F5BFF]"
+            />
+          </label>
+        </div>
+
         <label className="block space-y-1">
           <span className="block text-[11px] font-medium text-[#485673]">Anchor Drag Behavior</span>
           <select
             value={state.connector.anchorSync ?? true ? 'sync' : 'single'}
-            disabled={state.connector.style === 'none'}
+            disabled={state.connector.style === 'none' || state.connector.showConnectorLine === false}
             onChange={(e) => {
               const nextSync = e.target.value === 'sync';
               onChange((prev) => ({

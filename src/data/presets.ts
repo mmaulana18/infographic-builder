@@ -102,6 +102,13 @@ export const INITIAL_STATE: InfographicState = {
   proportionSkin: 'donut-ring',
   stepsLayout: 'horizontal',
   shapePreset: 'default',
+  shapeGeometry: {
+    cornerRadius: 18,
+    polygonSides: 6,
+    starPoints: 5,
+    starInnerRatio: 0.44,
+    autoFlipReturnRow: true,
+  },
   objectStyle: {
     renderStyle: 'solid',
     strokeWidth: 2.5,
@@ -156,6 +163,8 @@ export const INITIAL_STATE: InfographicState = {
     style: 'solid',
     width: 1.5,
     dotStyle: 'solid',
+    showConnectorLine: true,
+    showRailLine: true,
     anchorSync: true,
     syncAnchorOffset: { du: 0, dv: 0 },
   },

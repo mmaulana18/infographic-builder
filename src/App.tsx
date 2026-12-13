@@ -107,6 +107,10 @@ function hydrateState(raw: Partial<InfographicState>): InfographicState {
   return {
     ...INITIAL_STATE,
     ...raw,
+    shapeGeometry: {
+      ...INITIAL_STATE.shapeGeometry,
+      ...(raw.shapeGeometry ?? {}),
+    },
     objectStyle: {
       ...INITIAL_STATE.objectStyle,
       ...(raw.objectStyle ?? {}),
@@ -137,6 +141,14 @@ function hydrateState(raw: Partial<InfographicState>): InfographicState {
       style: rawConnector.style ?? INITIAL_STATE.connector.style,
       width: rawConnector.width ?? INITIAL_STATE.connector.width,
       dotStyle,
+      showConnectorLine:
+        typeof rawConnector.showConnectorLine === 'boolean'
+          ? rawConnector.showConnectorLine
+          : true,
+      showRailLine:
+        typeof rawConnector.showRailLine === 'boolean'
+          ? rawConnector.showRailLine
+          : true,
       anchorSync:
         typeof rawConnector.anchorSync === 'boolean'
           ? rawConnector.anchorSync

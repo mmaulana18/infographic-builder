@@ -117,6 +117,7 @@ export function renderVersus(
             fillSecondary: leftFill.foldFill,
             transform: t,
             objectStyle: state.objectStyle,
+            shapeGeometry: state.shapeGeometry,
             strokePaint: leftObjStyle.strokePaint !== 'none' ? leftObjStyle.strokePaint : undefined,
           })
         : `<circle cx="${(leftX + 24).toFixed(1)}" cy="${midY.toFixed(1)}" r="5" fill="${theme.anchorColorOverride ?? leftFill.fill}" fill-opacity="${leftColor.opacity.toFixed(2)}" />`;
@@ -134,6 +135,7 @@ export function renderVersus(
             fillSecondary: rightFill.foldFill,
             transform: t,
             objectStyle: state.objectStyle,
+            shapeGeometry: state.shapeGeometry,
             strokePaint: rightObjStyle.strokePaint !== 'none' ? rightObjStyle.strokePaint : undefined,
           })
         : `<circle cx="${(rightX + colW - 24).toFixed(1)}" cy="${midY.toFixed(1)}" r="5" fill="${theme.anchorColorOverride ?? rightFill.fill}" fill-opacity="${rightColor.opacity.toFixed(2)}" />`;
@@ -187,6 +189,7 @@ export function renderVersus(
         },
         transform: t,
         objectStyle: state.objectStyle,
+        shapeGeometry: state.shapeGeometry,
       })
     : `<circle cx="${cx.toFixed(1)}" cy="${(headerY + headerH / 2).toFixed(1)}" r="26" fill="${theme.isDark ? '#FFFFFF' : '#0B0F14'}" stroke="${theme.bgFill ?? '#FFFFFF'}" stroke-width="4" />`;
 

@@ -202,6 +202,19 @@ export type ShapePresetId =
   | 'teardrop'
   | 'custom';
 
+export interface ShapeGeometryConfig {
+  /** Corner roundness 0..100% applied across all built-in geometric shapes. */
+  cornerRadius: number;
+  /** Sides/vertices for regular polygons (3..16), e.g. Triangle, Pentagon, Hexagon, Octagon, N-gon. */
+  polygonSides: number;
+  /** Number of outer points for Star shape (3..16). */
+  starPoints: number;
+  /** Inner valley radius ratio for Star shape (0.20..0.85). */
+  starInnerRatio: number;
+  /** Automatically flip directional shapes horizontally on return rows (e.g. Timeline Z-Flow Row 2). */
+  autoFlipReturnRow: boolean;
+}
+
 export interface ObjectStyleConfig {
   renderStyle: ObjectRenderStyle; // 'solid' | 'outline' | 'filled-stroke'
   strokeWidth: number;            // 1..8 px
@@ -246,6 +259,10 @@ export interface ConnectorConfig {
   style: ConnectorStyle;    // 'solid' | 'dashed' | 'dotted' | 'curved' | 'none'
   width: number;            // 1..4 px
   dotStyle: AnchorDotStyle; // 'solid' | 'outline' | 'none'
+  /** Hide/unhide connector line & anchor between Shape and Text Box independently from flow rails. */
+  showConnectorLine?: boolean;
+  /** Hide/unhide flow track / rail connecting Timeline & Steps nodes independently. */
+  showRailLine?: boolean;
   /** When true (default), dragging 1 anchor moves ALL anchors in synchronized shape-local coordinates. */
   anchorSync: boolean;
   /** Shared shape-local offset (du, dv) applied proportionally & symmetrically to every shape's anchor. */
@@ -365,6 +382,7 @@ export interface InfographicState {
   proportionSkin: ProportionSkin;
   stepsLayout: StepsLayout;
   shapePreset: ShapePresetId;
+  shapeGeometry: ShapeGeometryConfig;
   objectStyle: ObjectStyleConfig;
   cardBox: CardBoxConfig;
   transform: ObjectTransform;

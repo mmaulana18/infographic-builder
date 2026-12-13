@@ -6,6 +6,7 @@ import {
   CustomSvgShape,
   ObjectStyleConfig,
   ObjectTransform,
+  ShapeGeometryConfig,
   ShapePresetId,
 } from '../types/infographic';
 import { DerivedItemColor } from './colorEngine';
@@ -50,6 +51,214 @@ export const DEFAULT_TRANSFORM: ObjectTransform = {
   offsetY: 0,
   spacing: 0,
 };
+
+export const DEFAULT_SHAPE_GEOMETRY: ShapeGeometryConfig = {
+  cornerRadius: 18,
+  polygonSides: 6,
+  starPoints: 5,
+  starInnerRatio: 0.44,
+  autoFlipReturnRow: true,
+};
+
+export function isPolygonShapePreset(preset: ShapePresetId): boolean {
+  return (
+    preset === 'triangle' ||
+    preset === 'pentagon' ||
+    preset === 'hexagon' ||
+    preset === 'octagon'
+  );
+}
+
+export function supportsCornerRadiusPreset(preset: ShapePresetId): boolean {
+  return (
+    preset !== 'default' &&
+    preset !== 'custom' &&
+    preset !== 'circle' &&
+    preset !== 'main-shape'
+  );
+}
+
+/**
+ * Returns sensible starting geometry defaults when the user clicks a geometric preset
+ * (while preserving their autoFlipReturnRow & non-conflicting preferences).
+ */
+export function getPresetGeometryPatch(
+  preset: ShapePresetId,
+  current?: ShapeGeometryConfig
+): ShapeGeometryConfig {
+  const base = { ...DEFAULT_SHAPE_GEOMETRY, ...(current ?? {}) };
+  switch (preset) {
+    case 'square':
+      return { ...base, cornerRadius: 4 };
+    case 'rounded-rect':
+      return { ...base, cornerRadius: 38 };
+    case 'squircle':
+      return { ...base, cornerRadius: 55 };
+    case 'pill':
+      return { ...base, cornerRadius: 100 };
+    case 'triangle':
+      return { ...base, polygonSides: 3, cornerRadius: 18 };
+    case 'pentagon':
+      return { ...base, polygonSides: 5, cornerRadius: 16 };
+    case 'hexagon':
+      return { ...base, polygonSides: 6, cornerRadius: 16 };
+    case 'octagon':
+      return { ...base, polygonSides: 8, cornerRadius: 8 };
+    case 'star':
+      return { ...base, starPoints: base.starPoints || 5, cornerRadius: 6 };
+    case 'diamond':
+    case 'parallelogram':
+    case 'trapezoid':
+    case 'chevron':
+    case 'arrow':
+    case 'shield':
+      return { ...base, cornerRadius: Math.min(35, base.cornerRadius) };
+    default:
+      return base;
+  }
+}
+
+/**
+ * Smoothly rounds every vertex of any closed 2D polygon (convex or concave) using
+ * exact non-intersecting quadratic fillets controlled by cornerRadiusPct (0..100).
+ */
+export function buildRoundedPolygonPath(
+  points: Array<[number, number]>,
+  cornerRadiusPct: number
+): string {
+  const n = points.length;
+  if (n < 3) return '';
+  const pct = Math.max(0, Math.min(100, cornerRadiusPct));
+  if (pct <= 0.5) {
+    return (
+      `M ${points[0][0].toFixed(1)} ${points[0][1].toFixed(1)} ` +
+      points
+        .slice(1)
+        .map(([x, y]) => `L ${x.toFixed(1)} ${y.toFixed(1)}`)
+        .join(' ') +
+      ' Z'
+    );
+  }
+
+  const ratio = (pct / 100) * 0.46;
+  const cmds: string[] = [];
+
+  for (let i = 0; i < n; i++) {
+    const prev = points[(i - 1 + n) % n];
+    const curr = points[i];
+    const next = points[(i + 1) % n];
+
+    const vPrevX = prev[0] - curr[0];
+    const vPrevY = prev[1] - curr[1];
+    const lenPrev = Math.hypot(vPrevX, vPrevY) || 1;
+
+    const vNextX = next[0] - curr[0];
+    const vNextY = next[1] - curr[1];
+    const lenNext = Math.hypot(vNextX, vNextY) || 1;
+
+    const d = Math.min(lenPrev, lenNext) * ratio;
+    const ax = curr[0] + (vPrevX / lenPrev) * d;
+    const ay = curr[1] + (vPrevY / lenPrev) * d;
+    const bx = curr[0] + (vNextX / lenNext) * d;
+    const by = curr[1] + (vNextY / lenNext) * d;
+
+    if (i === 0) {
+      cmds.push(`M ${ax.toFixed(1)} ${ay.toFixed(1)}`);
+    } else {
+      cmds.push(`L ${ax.toFixed(1)} ${ay.toFixed(1)}`);
+    }
+    cmds.push(`Q ${curr[0].toFixed(1)} ${curr[1].toFixed(1)} ${bx.toFixed(1)} ${by.toFixed(1)}`);
+  }
+
+  cmds.push('Z');
+  return cmds.join(' ');
+}
+
+/**
+ * Sutherland–Hodgman clip against the half-plane x >= splitX to produce
+ * clean, pure-SVG right-half shading facets without any <clipPath> dependencies.
+ */
+function clipPolygonRightHalf(
+  points: Array<[number, number]>,
+  splitX = 350
+): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  const n = points.length;
+  if (n < 3) return out;
+
+  for (let i = 0; i < n; i++) {
+    const a = points[i];
+    const b = points[(i + 1) % n];
+    const aIn = a[0] >= splitX;
+    const bIn = b[0] >= splitX;
+
+    if (aIn && bIn) {
+      out.push(b);
+    } else if (aIn && !bIn) {
+      const t = (splitX - a[0]) / (b[0] - a[0] || 1);
+      out.push([splitX, a[1] + t * (b[1] - a[1])]);
+    } else if (!aIn && bIn) {
+      const t = (splitX - a[0]) / (b[0] - a[0] || 1);
+      out.push([splitX, a[1] + t * (b[1] - a[1])]);
+      out.push(b);
+    }
+  }
+  return out;
+}
+
+function generateRegularPolygonVertices(
+  sides: number,
+  cx = 350,
+  cy = 350,
+  r = 294,
+  flatTop = false
+): Array<[number, number]> {
+  const count = Math.max(3, Math.min(16, Math.round(sides)));
+  const startAngle = -Math.PI / 2 + (flatTop ? Math.PI / count : 0);
+  const raw: Array<[number, number]> = [];
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  for (let i = 0; i < count; i++) {
+    const ang = startAngle + (i * 2 * Math.PI) / count;
+    const x = cx + r * Math.cos(ang);
+    const y = cy + r * Math.sin(ang);
+    raw.push([x, y]);
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+
+  // Optically center vertically inside the 700x700 box so triangles/pentagons never sit high
+  const shiftY = cy - (minY + maxY) / 2;
+  return raw.map(([x, y]) => [x, y + shiftY]);
+}
+
+function generateStarVertices(
+  pointsCount: number,
+  innerRatio: number,
+  cx = 350,
+  cy = 350,
+  rOut = 296
+): Array<[number, number]> {
+  const n = Math.max(3, Math.min(16, Math.round(pointsCount)));
+  const rIn = rOut * Math.max(0.2, Math.min(0.85, innerRatio));
+  const raw: Array<[number, number]> = [];
+  let minY = Infinity;
+  let maxY = -Infinity;
+
+  for (let i = 0; i < n * 2; i++) {
+    const ang = -Math.PI / 2 + (i * Math.PI) / n;
+    const rad = i % 2 === 0 ? rOut : rIn;
+    const x = cx + rad * Math.cos(ang);
+    const y = cy + rad * Math.sin(ang);
+    raw.push([x, y]);
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+
+  const shiftY = cy - (minY + maxY) / 2;
+  return raw.map(([x, y]) => [x, y + shiftY]);
+}
 
 export function hasUniversalCustomShape(
   shapePreset: ShapePresetId,
@@ -136,6 +345,7 @@ export function applyCompositionToPoint(
 
 export interface ShapeStyleOptions {
   objectStyle?: ObjectStyleConfig | null;
+  shapeGeometry?: ShapeGeometryConfig | null;
   strokePaint?: string;
   /** Render scale converting 700x700 unit space to canvas pixels (so stroke-width stays consistent). */
   scaleFactor?: number;
@@ -218,6 +428,28 @@ export function renderShapeIn700Space(
       }
     }
   } else {
+    const geom: ShapeGeometryConfig = {
+      ...DEFAULT_SHAPE_GEOMETRY,
+      ...(styleOpts?.shapeGeometry ?? {}),
+    };
+    const crPct = Math.max(0, Math.min(100, geom.cornerRadius ?? 18));
+
+    const renderPolyWithFacet = (
+      pts: Array<[number, number]>,
+      facetOpacity = 0.2
+    ): string => {
+      const mainD = buildRoundedPolygonPath(pts, crPct);
+      if (isOutline) {
+        return `<path d="${mainD}" ${mainPaintAttrs} />`;
+      }
+      const rightPts = clipPolygonRightHalf(pts, 350);
+      const rightD = rightPts.length >= 3 ? buildRoundedPolygonPath(rightPts, crPct * 0.55) : '';
+      return `
+        <path d="${mainD}" ${mainPaintAttrs} />
+        ${rightD ? `<path d="${rightD}" fill="${secondary}" fill-opacity="${(facetOpacity * color.opacity).toFixed(3)}" />` : ''}
+      `;
+    };
+
     switch (shapePreset) {
       case 'circle':
         raw = isOutline
@@ -228,173 +460,166 @@ export function renderShapeIn700Space(
           `;
         break;
       case 'square':
+      case 'rounded-rect': {
+        const rx = Math.max(0, Math.min(284, (crPct / 100) * 284));
+        const rxStr = rx.toFixed(1);
+        const facetD =
+          rx > 1
+            ? `M 350 66 H ${(634 - rx).toFixed(1)} A ${rxStr} ${rxStr} 0 0 1 634 ${(66 + rx).toFixed(1)} V ${(634 - rx).toFixed(1)} A ${rxStr} ${rxStr} 0 0 1 ${(634 - rx).toFixed(1)} 634 H 350 Z`
+            : 'M 350 66 H 634 V 634 H 350 Z';
         raw = isOutline
-          ? `<rect x="66" y="66" width="568" height="568" rx="14" ${mainPaintAttrs} />`
+          ? `<rect x="66" y="66" width="568" height="568" rx="${rxStr}" ${mainPaintAttrs} />`
           : `
-            <rect x="66" y="66" width="568" height="568" rx="14" ${mainPaintAttrs} />
-            <polygon points="350,66 634,66 634,634 350,634" fill="${secondary}" fill-opacity="${(0.16 * color.opacity).toFixed(3)}" />
+            <rect x="66" y="66" width="568" height="568" rx="${rxStr}" ${mainPaintAttrs} />
+            <path d="${facetD}" fill="${secondary}" fill-opacity="${(0.16 * color.opacity).toFixed(3)}" />
           `;
         break;
-      case 'rounded-rect':
+      }
+      case 'squircle': {
+        // Continuous superellipse handle tension controlled smoothly by cornerRadius (0=sharp, 55=squircle, 100=circle)
+        const inset = 60;
+        const max = 640;
+        const cOff = 290 * (0.04 + (crPct / 100) * 0.72);
+        const sqD = `M 350 ${inset} C ${(max - cOff).toFixed(1)} ${inset}, ${max} ${(inset + cOff).toFixed(1)}, ${max} 350 C ${max} ${(max - cOff).toFixed(1)}, ${(max - cOff).toFixed(1)} ${max}, 350 ${max} C ${(inset + cOff).toFixed(1)} ${max}, ${inset} ${(max - cOff).toFixed(1)}, ${inset} 350 C ${inset} ${(inset + cOff).toFixed(1)}, ${(inset + cOff).toFixed(1)} ${inset}, 350 ${inset} Z`;
+        const sqRight = `M 350 ${inset} C ${(max - cOff).toFixed(1)} ${inset}, ${max} ${(inset + cOff).toFixed(1)}, ${max} 350 C ${max} ${(max - cOff).toFixed(1)}, ${(max - cOff).toFixed(1)} ${max}, 350 ${max} Z`;
         raw = isOutline
-          ? `<rect x="66" y="66" width="568" height="568" rx="116" ${mainPaintAttrs} />`
+          ? `<path d="${sqD}" ${mainPaintAttrs} />`
           : `
-            <rect x="66" y="66" width="568" height="568" rx="116" ${mainPaintAttrs} />
-            <path d="M 350 66 H 518 A 116 116 0 0 1 634 182 V 518 A 116 116 0 0 1 518 634 H 350 Z" fill="${secondary}" fill-opacity="${(0.16 * color.opacity).toFixed(3)}" />
+            <path d="${sqD}" ${mainPaintAttrs} />
+            <path d="${sqRight}" fill="${secondary}" fill-opacity="${(0.16 * color.opacity).toFixed(3)}" />
           `;
         break;
-      case 'squircle':
+      }
+      case 'pill': {
+        const rx = Math.max(0, Math.min(210, (crPct / 100) * 210));
+        const rxStr = rx.toFixed(1);
+        const facetD =
+          rx > 1
+            ? `M 350 140 H ${(656 - rx).toFixed(1)} A ${rxStr} ${rxStr} 0 0 1 656 ${(140 + rx).toFixed(1)} V ${(560 - rx).toFixed(1)} A ${rxStr} ${rxStr} 0 0 1 ${(656 - rx).toFixed(1)} 560 H 350 Z`
+            : 'M 350 140 H 656 V 560 H 350 Z';
         raw = isOutline
-          ? `<path d="M 350 60 C 570 60, 640 130, 640 350 C 640 570, 570 640, 350 640 C 130 640, 60 570, 60 350 C 60 130, 130 60, 350 60 Z" ${mainPaintAttrs} />`
+          ? `<rect x="44" y="140" width="612" height="420" rx="${rxStr}" ${mainPaintAttrs} />`
           : `
-            <path d="M 350 60 C 570 60, 640 130, 640 350 C 640 570, 570 640, 350 640 C 130 640, 60 570, 60 350 C 60 130, 130 60, 350 60 Z" ${mainPaintAttrs} />
-            <path d="M 350 96 C 535 96, 604 165, 604 350 C 604 420, 586 485, 550 532 C 566 472, 562 250, 350 135 Z" fill="${color.light}" fill-opacity="${(0.18 * color.opacity).toFixed(3)}" />
+            <rect x="44" y="140" width="612" height="420" rx="${rxStr}" ${mainPaintAttrs} />
+            <path d="${facetD}" fill="${secondary}" fill-opacity="${(0.18 * color.opacity).toFixed(3)}" />
           `;
         break;
-      case 'pill':
-        raw = isOutline
-          ? `<rect x="44" y="140" width="612" height="420" rx="210" ${mainPaintAttrs} />`
-          : `
-            <rect x="44" y="140" width="612" height="420" rx="210" ${mainPaintAttrs} />
-            <path d="M 350 140 H 446 A 210 210 0 0 1 656 350 A 210 210 0 0 1 446 560 H 350 Z" fill="${secondary}" fill-opacity="${(0.18 * color.opacity).toFixed(3)}" />
-          `;
-        break;
-      case 'triangle': {
-        const triPath =
-          'M 326 86 Q 350 48 374 86 L 620 554 Q 642 596 594 596 L 106 596 Q 58 596 80 554 Z';
-        const triRight = 'M 350 62 Q 362 66 374 86 L 620 554 Q 642 596 594 596 L 350 596 Z';
-        raw = isOutline
-          ? `<path d="${triPath}" ${mainPaintAttrs} />`
-          : `
-            <path d="${triPath}" ${mainPaintAttrs} />
-            <path d="${triRight}" fill="${secondary}" fill-opacity="${(0.2 * color.opacity).toFixed(3)}" />
-          `;
+      }
+      case 'triangle':
+      case 'pentagon':
+      case 'hexagon':
+      case 'octagon': {
+        const defaultSides =
+          shapePreset === 'triangle'
+            ? 3
+            : shapePreset === 'pentagon'
+              ? 5
+              : shapePreset === 'octagon'
+                ? 8
+                : 6;
+        const sides = Math.max(3, Math.min(16, Math.round(geom.polygonSides || defaultSides)));
+        const flatTop = shapePreset === 'octagon' && sides === 8;
+        const pts = generateRegularPolygonVertices(sides, 350, 350, 294, flatTop);
+        raw = renderPolyWithFacet(pts, 0.2);
         break;
       }
       case 'diamond': {
-        const diaPath =
-          'M 328 70 Q 350 48 372 70 L 630 328 Q 652 350 630 372 L 372 630 Q 350 652 328 630 L 70 372 Q 48 350 70 328 Z';
-        const diaRight =
-          'M 350 56 Q 362 58 372 70 L 630 328 Q 652 350 630 372 L 372 630 Q 362 642 350 644 Z';
-        raw = isOutline
-          ? `<path d="${diaPath}" ${mainPaintAttrs} />`
-          : `
-            <path d="${diaPath}" ${mainPaintAttrs} />
-            <path d="${diaRight}" fill="${secondary}" fill-opacity="${(0.2 * color.opacity).toFixed(3)}" />
-          `;
-        break;
-      }
-      case 'pentagon': {
-        // Centered regular pentagon around (350, 360), R = 292
-        const pentPath =
-          'M 328 76 Q 350 60 372 76 L 608 248 Q 630 264 622 290 L 532 568 Q 524 594 496 594 L 204 594 Q 176 594 168 568 L 78 290 Q 70 264 92 248 Z';
-        const pentRight =
-          'M 350 66 Q 362 68 372 76 L 608 248 Q 630 264 622 290 L 532 568 Q 524 594 496 594 L 350 594 Z';
-        raw = isOutline
-          ? `<path d="${pentPath}" ${mainPaintAttrs} />`
-          : `
-            <path d="${pentPath}" ${mainPaintAttrs} />
-            <path d="${pentRight}" fill="${secondary}" fill-opacity="${(0.2 * color.opacity).toFixed(3)}" />
-          `;
-        break;
-      }
-      case 'hexagon': {
-        // Mathematically centered regular pointy-top hexagon around (350, 350), R = 296
-        const hexPath =
-          'M 326 68 Q 350 54 374 68 L 582 188 Q 606 202 606 230 L 606 470 Q 606 498 582 512 L 374 632 Q 350 646 326 632 L 118 512 Q 94 498 94 470 L 94 230 Q 94 202 118 188 Z';
-        const hexRightFacet =
-          'M 350 54 Q 362 54 374 68 L 582 188 Q 606 202 606 230 L 606 470 Q 606 498 582 512 L 374 632 Q 362 646 350 646 Z';
-        raw = isOutline
-          ? `<path d="${hexPath}" ${mainPaintAttrs} />`
-          : `
-            <path d="${hexPath}" ${mainPaintAttrs} />
-            <path d="${hexRightFacet}" fill="${secondary}" fill-opacity="${(0.22 * color.opacity).toFixed(3)}" />
-          `;
-        break;
-      }
-      case 'octagon': {
-        const octPath =
-          'M 232 64 L 468 64 L 636 232 L 636 468 L 468 636 L 232 636 L 64 468 L 64 232 Z';
-        const octRight = 'M 350 64 L 468 64 L 636 232 L 636 468 L 468 636 L 350 636 Z';
-        raw = isOutline
-          ? `<path d="${octPath}" ${mainPaintAttrs} />`
-          : `
-            <path d="${octPath}" ${mainPaintAttrs} />
-            <path d="${octRight}" fill="${secondary}" fill-opacity="${(0.2 * color.opacity).toFixed(3)}" />
-          `;
+        const pts: Array<[number, number]> = [
+          [350, 56],
+          [644, 350],
+          [350, 644],
+          [56, 350],
+        ];
+        raw = renderPolyWithFacet(pts, 0.2);
         break;
       }
       case 'star': {
-        // Regular 5-pointed star centered at (350, 362), R_out=298, R_in=132
-        const starPath =
-          'M 350 64 L 427 254 L 633 270 L 475 403 L 525 603 L 350 494 L 175 603 L 225 403 L 67 270 L 273 254 Z';
-        const starRight =
-          'M 350 64 L 427 254 L 633 270 L 475 403 L 525 603 L 350 494 Z';
-        raw = isOutline
-          ? `<path d="${starPath}" ${mainPaintAttrs} />`
-          : `
-            <path d="${starPath}" ${mainPaintAttrs} />
-            <path d="${starRight}" fill="${secondary}" fill-opacity="${(0.2 * color.opacity).toFixed(3)}" />
-          `;
+        const starPtsCount = Math.max(3, Math.min(16, Math.round(geom.starPoints || 5)));
+        const innerRatio = Math.max(0.2, Math.min(0.85, geom.starInnerRatio ?? 0.44));
+        const pts = generateStarVertices(starPtsCount, innerRatio, 350, 350, 296);
+        raw = renderPolyWithFacet(pts, 0.2);
         break;
       }
       case 'parallelogram': {
-        const paraPath =
-          'M 186 112 Q 194 94 218 94 L 606 94 Q 634 94 624 122 L 514 588 Q 506 606 482 606 L 94 606 Q 66 606 76 578 Z';
-        const paraRight =
-          'M 412 94 L 606 94 Q 634 94 624 122 L 514 588 Q 506 606 482 606 L 288 606 Z';
-        raw = isOutline
-          ? `<path d="${paraPath}" ${mainPaintAttrs} />`
-          : `
-            <path d="${paraPath}" ${mainPaintAttrs} />
-            <path d="${paraRight}" fill="${secondary}" fill-opacity="${(0.18 * color.opacity).toFixed(3)}" />
-          `;
+        const pts: Array<[number, number]> = [
+          [194, 94],
+          [632, 94],
+          [506, 606],
+          [68, 606],
+        ];
+        raw = renderPolyWithFacet(pts, 0.18);
         break;
       }
       case 'trapezoid': {
-        const trapPath =
-          'M 178 104 Q 186 86 212 86 L 488 86 Q 514 86 522 104 L 626 576 Q 634 604 602 604 L 98 604 Q 66 604 74 576 Z';
-        const trapRight =
-          'M 350 86 L 488 86 Q 514 86 522 104 L 626 576 Q 634 604 602 604 L 350 604 Z';
-        raw = isOutline
-          ? `<path d="${trapPath}" ${mainPaintAttrs} />`
-          : `
-            <path d="${trapPath}" ${mainPaintAttrs} />
-            <path d="${trapRight}" fill="${secondary}" fill-opacity="${(0.2 * color.opacity).toFixed(3)}" />
-          `;
+        const pts: Array<[number, number]> = [
+          [184, 86],
+          [516, 86],
+          [630, 604],
+          [70, 604],
+        ];
+        raw = renderPolyWithFacet(pts, 0.2);
         break;
       }
       case 'chevron': {
         // Balanced directional chevron with generous hollow interior so icons never collide with the left V-notch
-        const chevPath =
-          'M 94 102 Q 94 72 126 72 L 434 72 Q 456 72 470 90 L 618 326 Q 634 350 618 374 L 470 610 Q 456 628 434 628 L 126 628 Q 94 628 94 598 L 222 374 Q 238 350 222 326 Z';
+        const pts: Array<[number, number]> = [
+          [94, 72],
+          [454, 72],
+          [626, 350],
+          [454, 628],
+          [94, 628],
+          [232, 350],
+        ];
+        const chevPath = buildRoundedPolygonPath(pts, crPct);
         raw = isOutline
           ? `<path d="${chevPath}" ${mainPaintAttrs} />`
           : `
             <path d="${chevPath}" ${mainPaintAttrs} />
-            <path d="M 434 72 Q 456 72 470 90 L 618 326 Q 634 350 618 374 L 462 374 L 314 72 Z" fill="${secondary}" fill-opacity="${(0.24 * color.opacity).toFixed(3)}" />
+            <path d="${buildRoundedPolygonPath(
+              [
+                [320, 72],
+                [454, 72],
+                [626, 350],
+                [462, 350],
+              ],
+              crPct * 0.45
+            )}" fill="${secondary}" fill-opacity="${(0.22 * color.opacity).toFixed(3)}" />
           `;
         break;
       }
       case 'arrow': {
-        // Bold horizontal directional arrow block with generous center body for icons
-        const arrowPath =
-          'M 72 214 Q 72 184 102 184 L 360 184 L 360 98 Q 360 72 384 88 L 624 328 Q 644 350 624 372 L 384 612 Q 360 628 360 602 L 360 516 L 102 516 Q 72 516 72 486 Z';
-        const arrowTop =
-          'M 360 98 Q 360 72 384 88 L 624 328 Q 644 350 624 350 L 72 350 L 72 214 Q 72 184 102 184 L 360 184 Z';
+        const pts: Array<[number, number]> = [
+          [72, 184],
+          [360, 184],
+          [360, 78],
+          [636, 350],
+          [360, 622],
+          [360, 516],
+          [72, 516],
+        ];
+        const arrowPath = buildRoundedPolygonPath(pts, crPct);
         raw = isOutline
           ? `<path d="${arrowPath}" ${mainPaintAttrs} />`
           : `
             <path d="${arrowPath}" ${mainPaintAttrs} />
-            <path d="${arrowTop}" fill="${color.light}" fill-opacity="${(0.14 * color.opacity).toFixed(3)}" />
+            <path d="${buildRoundedPolygonPath(
+              [
+                [72, 184],
+                [360, 184],
+                [360, 78],
+                [636, 350],
+                [72, 350],
+              ],
+              crPct * 0.35
+            )}" fill="${color.light}" fill-opacity="${(0.14 * color.opacity).toFixed(3)}" />
           `;
         break;
       }
       case 'shield': {
-        const shieldPath =
-          'M 122 86 Q 122 62 152 62 L 548 62 Q 578 62 578 86 L 578 334 C 578 486, 470 584, 350 644 C 230 584, 122 486, 122 334 Z';
-        const shieldRight =
-          'M 350 62 L 548 62 Q 578 62 578 86 L 578 334 C 578 486, 470 584, 350 644 Z';
+        const topR = Math.max(0, Math.min(110, (crPct / 100) * 110));
+        const tipSoft = (crPct / 100) * 44;
+        const shieldPath = `M ${(122 + topR).toFixed(1)} 62 L ${(578 - topR).toFixed(1)} 62 Q 578 62 578 ${(62 + topR).toFixed(1)} L 578 334 C 578 486, ${(470 + tipSoft).toFixed(1)} 584, 350 644 C ${(230 - tipSoft).toFixed(1)} 584, 122 486, 122 334 L 122 ${(62 + topR).toFixed(1)} Q 122 62 ${(122 + topR).toFixed(1)} 62 Z`;
+        const shieldRight = `M 350 62 L ${(578 - topR).toFixed(1)} 62 Q 578 62 578 ${(62 + topR).toFixed(1)} L 578 334 C 578 486, ${(470 + tipSoft).toFixed(1)} 584, 350 644 Z`;
         raw = isOutline
           ? `<path d="${shieldPath}" ${mainPaintAttrs} />`
           : `
@@ -403,14 +628,18 @@ export function renderShapeIn700Space(
           `;
         break;
       }
-      case 'teardrop':
+      case 'teardrop': {
+        const tipSpread = (crPct / 100) * 68;
+        const dropD = `M 350 56 C ${(480 + tipSpread).toFixed(1)} ${(205 - tipSpread * 0.45).toFixed(1)}, 608 320, 608 440 C 608 564, 492 646, 350 646 C 208 646, 92 564, 92 440 C 92 320, ${(220 - tipSpread).toFixed(1)} ${(205 - tipSpread * 0.45).toFixed(1)}, 350 56 Z`;
+        const dropR = `M 350 56 C ${(480 + tipSpread).toFixed(1)} ${(205 - tipSpread * 0.45).toFixed(1)}, 608 320, 608 440 C 608 564, 492 646, 350 646 Z`;
         raw = isOutline
-          ? `<path d="M 350 56 C 480 205, 608 320, 608 440 C 608 564, 492 646, 350 646 C 208 646, 92 564, 92 440 C 92 320, 220 205, 350 56 Z" ${mainPaintAttrs} />`
+          ? `<path d="${dropD}" ${mainPaintAttrs} />`
           : `
-            <path d="M 350 56 C 480 205, 608 320, 608 440 C 608 564, 492 646, 350 646 C 208 646, 92 564, 92 440 C 92 320, 220 205, 350 56 Z" ${mainPaintAttrs} />
-            <path d="M 350 56 C 480 205, 608 320, 608 440 C 608 564, 492 646, 350 646 Z" fill="${secondary}" fill-opacity="${(0.2 * color.opacity).toFixed(3)}" />
+            <path d="${dropD}" ${mainPaintAttrs} />
+            <path d="${dropR}" fill="${secondary}" fill-opacity="${(0.2 * color.opacity).toFixed(3)}" />
           `;
         break;
+      }
       case 'main-shape':
       default:
         raw = `
@@ -442,6 +671,7 @@ export function renderPlacedCustomShape(opts: {
   fillSecondary?: string;
   preserveAspect?: boolean;
   objectStyle?: ObjectStyleConfig | null;
+  shapeGeometry?: ShapeGeometryConfig | null;
   strokePaint?: string;
 }): string {
   const {
@@ -457,6 +687,7 @@ export function renderPlacedCustomShape(opts: {
     fillSecondary,
     preserveAspect = true,
     objectStyle,
+    shapeGeometry,
     strokePaint,
   } = opts;
 
@@ -478,7 +709,7 @@ export function renderPlacedCustomShape(opts: {
     fillPrimary,
     fillSecondary,
     transform,
-    { objectStyle, strokePaint, scaleFactor: effScale }
+    { objectStyle, shapeGeometry, strokePaint, scaleFactor: effScale }
   );
   const tf = `translate(${cx.toFixed(2)}, ${cy.toFixed(2)}) scale(${sx.toFixed(4)}, ${sy.toFixed(4)}) translate(-350, -350)`;
 
@@ -497,8 +728,9 @@ export function getPlacedShapeOpticalOffset(opts: {
   height: number;
   preserveAspect?: boolean;
   transform?: ObjectTransform;
+  shapeGeometry?: ShapeGeometryConfig | null;
 }): { dx: number; dy: number } {
-  const { shapePreset, customShape, width, height, preserveAspect = true, transform } = opts;
+  const { shapePreset, customShape, width, height, preserveAspect = true, transform, shapeGeometry } = opts;
   let lx = 350;
   let ly = 350;
 
@@ -508,15 +740,14 @@ export function getPlacedShapeOpticalOffset(opts: {
   } else if (shapePreset === 'teardrop') {
     lx = 350;
     ly = 412;
-  } else if (shapePreset === 'triangle') {
+  } else if (isPolygonShapePreset(shapePreset)) {
+    const sides = shapeGeometry?.polygonSides ?? (shapePreset === 'triangle' ? 3 : shapePreset === 'pentagon' ? 5 : 6);
     lx = 350;
-    ly = 428;
-  } else if (shapePreset === 'pentagon') {
-    lx = 350;
-    ly = 368;
+    ly = sides === 3 ? 416 : sides === 5 ? 364 : 350;
   } else if (shapePreset === 'star') {
+    const pts = shapeGeometry?.starPoints ?? 5;
     lx = 350;
-    ly = 368;
+    ly = pts === 3 ? 396 : pts === 5 ? 366 : 350;
   } else if (shapePreset === 'trapezoid') {
     lx = 350;
     ly = 374;

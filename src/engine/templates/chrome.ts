@@ -320,7 +320,7 @@ export function renderConnectorPath(opts: {
     isDragging = false,
     orientation = 'horizontal',
   } = opts;
-  if (connector.style === 'none') return '';
+  if (connector.style === 'none' || connector.showConnectorLine === false) return '';
 
   const sw = Math.max(0.8, Math.min(5, connector.width));
   let dashAttr = '';
